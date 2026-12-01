@@ -493,6 +493,14 @@ def get_me(user=Depends(get_optional_user), conn=Depends(get_db)):
     return {"user": _serialize_user(conn, user), "smtpEnabled": smtp_on}
 
 
+def _find_user_by_any_email(conn, email: str):
+    """Look up a non-seed account by registration email or verified NJUST campus email."""
+    return conn.execute(
+        "SELECT * FROM users WHERE (email = ? OR (edu_email = ? AND edu_verified = 1)) AND is_seed = 0",
+        (email, email),
+    ).fetchone()
+
+
 @app.post("/api/auth/send-register-code")
 def send_register_code(body: SendCodeBody, conn=Depends(get_db)):
     email = normalize_email(body.email)
@@ -525,7 +533,7 @@ def register(body: RegisterBody, request: Request, response: Response, conn=Depe
 
     taken = conn.execute("SELECT id FROM users WHERE email = ? OR edu_email = ?", (email, email)).fetchone()
     if taken:
-        raise ApiError(409, "EMAIL_TAKEN", "该邮箱已被注册，请直接登录")
+        raise ApiError(409, "EMAIL_TAKEN", "该邮箱已注册或已被绑定，请直接登录")
 
     ok, err = verify_code(conn, email, "register", body.code)
     if not ok:
@@ -562,7 +570,7 @@ def register(body: RegisterBody, request: Request, response: Response, conn=Depe
 def login(body: LoginBody, request: Request, response: Response, conn=Depends(get_db)):
     email = normalize_email(body.email)
     _check_rate_limit(f"login:{_client_ip(request)}:{email}", limit=10, window_sec=300)
-    user = conn.execute("SELECT * FROM users WHERE email = ? AND is_seed = 0", (email,)).fetchone()
+    user = _find_user_by_any_email(conn, email)
     if not user or not verify_password(body.password, user["password_hash"]):
         raise ApiError(401, "INVALID_CREDENTIALS", "邮箱或密码不正确")
     if user["is_banned"]:
@@ -577,9 +585,9 @@ def send_reset_code(body: SendCodeBody, conn=Depends(get_db)):
     email = normalize_email(body.email)
     if not is_valid_email(email):
         raise ApiError(400, "INVALID_EMAIL", "请输入有效的邮箱地址")
-    user = conn.execute("SELECT id FROM users WHERE email = ? AND is_seed = 0", (email,)).fetchone()
+    user = _find_user_by_any_email(conn, email)
     if not user:
-        raise ApiError(404, "ACCOUNT_NOT_FOUND", "该邮箱尚未注册账号")
+        raise ApiError(404, "ACCOUNT_NOT_FOUND", "该邮箱尚未注册或未关联任何账号")
 
     code, err = create_code(conn, email, "reset_password", user["id"])
     if err:
@@ -596,9 +604,9 @@ def reset_password(body: ResetPasswordBody, conn=Depends(get_db)):
     email = normalize_email(body.email)
     if not is_valid_email(email):
         raise ApiError(400, "INVALID_EMAIL", "请输入有效的邮箱地址")
-    user = conn.execute("SELECT id FROM users WHERE email = ? AND is_seed = 0", (email,)).fetchone()
+    user = _find_user_by_any_email(conn, email)
     if not user:
-        raise ApiError(404, "ACCOUNT_NOT_FOUND", "该邮箱尚未注册账号")
+        raise ApiError(404, "ACCOUNT_NOT_FOUND", "该邮箱尚未注册或未关联任何账号")
 
     ok, err = verify_code(conn, email, "reset_password", body.code, user["id"])
     if not ok:

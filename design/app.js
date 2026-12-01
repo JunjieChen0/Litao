@@ -399,7 +399,7 @@
       var rpSend = $('#rp-send'), rpTip = $('#rp-devtip');
       rpSend.addEventListener('click', async function(){
         var email = ($('#rp-email').value || '').trim();
-        if (!email){ toast('请先输入注册邮箱'); return; }
+        if (!email){ toast('请先输入注册邮箱或已绑定的校园邮箱'); return; }
         rpSend.disabled = true;
         try {
           var res = await window.Store.sendResetCode(email);
@@ -512,7 +512,7 @@
         '<div class="edu-done">' +
           '<span class="stat on"><img class="njust-mini" src="assets/njust-logo.svg" alt="南理工校徽">已完成教育邮箱认证</span>' +
           '<b>' + esc(u.eduEmailMasked || u.eduEmail) + '</b>' +
-          '<p>您已解锁发布闲置、联系卖家及发起校内面交交易全部权限。</p>' +
+          '<p>您已解锁发布闲置、联系卖家及发起校内面交交易全部权限，后续也可直接使用该校园邮箱登录与找回密码。</p>' +
           '<a class="btn btn-primary" href="' + esc(nextUrl) + '">返回继续</a>' +
         '</div>';
       return;
@@ -523,7 +523,7 @@
         '<div class="field">' +
           '<label class="lb" for="edu-email">南理工教育邮箱 <span class="req">*</span></label>' +
           '<input class="input" id="edu-email" type="email" placeholder="例如：20231024@njust.edu.cn" autocomplete="email">' +
-          '<p class="hint">仅支持以 <b>@njust.edu.cn</b> 结尾的南京理工大学官方教育邮箱，每个邮箱仅可绑定一个账号。</p>' +
+          '<p class="hint">仅支持以 <b>@njust.edu.cn</b> 结尾的南京理工大学官方教育邮箱，每个邮箱仅可绑定一个账号；认证后可直接用校园邮箱或原注册邮箱登录。</p>' +
         '</div>' +
         '<div class="field">' +
           '<label class="lb" for="edu-code">邮箱验证码 <span class="req">*</span></label>' +
@@ -1705,7 +1705,7 @@
       tagTxt.textContent = '校内已认证';
       $('#me-campus').textContent = u.campus + ' · ' + (u.bio || u.eduEmailMasked || '');
       act.innerHTML = '';
-      eduSub.textContent = '已绑定 ' + (u.eduEmailMasked || '@njust.edu.cn');
+      eduSub.textContent = '已绑定 ' + (u.eduEmailMasked || '@njust.edu.cn') + ' · 可直接用于登录';
       eduPill.className = 'stat on'; eduPill.textContent = '已认证';
     }
     if (logged && sellerRow){
@@ -1773,7 +1773,7 @@
           eduDesc.textContent = '请先登录账号再关联 @njust.edu.cn';
           eduBadge.className = 'stat off'; eduBadge.textContent = '未登录';
         } else if (u.eduVerified){
-          eduDesc.textContent = '已认证：' + (u.eduEmailMasked || u.eduEmail);
+          eduDesc.textContent = '已认证：' + (u.eduEmailMasked || u.eduEmail) + '（可直接用于登录）';
           eduBadge.className = 'stat on'; eduBadge.textContent = '已认证';
         } else {
           eduDesc.textContent = '未关联，无法发布商品与发起交易';
