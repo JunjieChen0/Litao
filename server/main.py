@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
@@ -37,7 +37,7 @@ from .config import (
     get_smtp_config,
 )
 from .db import SEED_ITEMS, create_welcome_thread, get_conn, init_db, reset_seed_items
-from .mailer import send_notification_email, send_verification_email
+from .mailer import send_verification_email
 from .moderation import find_blocked_keyword
 
 CAMPUSES = {"南京校区", "江阴校区", "盱眙基地"}
@@ -125,40 +125,6 @@ def _assert_clean_content(*texts: Optional[str]) -> None:
     hit = find_blocked_keyword(*texts)
     if hit:
         raise ApiError(400, "CONTENT_MODERATION", f"内容包含违禁或高危词汇（「{hit}」），请修改后再提交")
-
-
-_NOTIFY_COOLDOWN: dict[str, float] = {}
-
-
-def _base_url(request: Optional[Request]) -> str:
-    if request is None:
-        return ""
-    return str(request.base_url).rstrip("/")
-
-
-def _queue_user_email(
-    background_tasks: BackgroundTasks,
-    user_row,
-    subject: str,
-    heading: str,
-    lines: list[str],
-    cta_label: str = "打开理淘查看",
-    cta_url: str = "",
-    cooldown_key: Optional[str] = None,
-    cooldown_sec: int = 900,
-) -> None:
-    if not user_row or user_row["is_seed"] or not user_row["notify"] or user_row["is_banned"]:
-        return
-    if cooldown_key:
-        now = time.time()
-        last = _NOTIFY_COOLDOWN.get(cooldown_key, 0.0)
-        if now - last < cooldown_sec:
-            return
-        _NOTIFY_COOLDOWN[cooldown_key] = now
-    to_email = user_row["edu_email"] if (user_row["edu_verified"] and user_row["edu_email"]) else user_row["email"]
-    if not to_email:
-        return
-    background_tasks.add_task(send_notification_email, to_email, subject, heading, lines, cta_label, cta_url)
 
 
 def _format_ts(ts: int) -> str:
@@ -249,7 +215,12 @@ def _serialize_user(conn, user) -> dict:
         "SELECT COUNT(*) FROM orders WHERE buyer_id = ? OR seller_id = ?", (uid, uid)
     ).fetchone()[0]
     thread_cnt = conn.execute(
-        "SELECT COUNT(*) FROM threads WHERE buyer_id = ? OR seller_id = ?", (uid, uid)
+        """
+        SELECT COUNT(*) FROM threads
+        WHERE (buyer_id = ? OR seller_id = ?)
+          AND (is_system = 1 OR EXISTS (SELECT 1 FROM thread_messages tm WHERE tm.thread_id = threads.id))
+        """,
+        (uid, uid),
     ).fetchone()[0]
     stats = _user_trade_stats(conn, uid)
     flags = get_runtime_flags()
@@ -1293,7 +1264,12 @@ def get_unread_total(user=Depends(get_optional_user), conn=Depends(get_db)):
 @app.get("/api/threads")
 def list_threads(user=Depends(require_user), conn=Depends(get_db)):
     rows = conn.execute(
-        "SELECT * FROM threads WHERE buyer_id = ? OR seller_id = ? ORDER BY updated_ts DESC",
+        """
+        SELECT * FROM threads
+        WHERE (buyer_id = ? OR seller_id = ?)
+          AND (is_system = 1 OR EXISTS (SELECT 1 FROM thread_messages tm WHERE tm.thread_id = threads.id))
+        ORDER BY updated_ts DESC
+        """,
         (user["id"], user["id"]),
     ).fetchall()
     return {"threads": [_serialize_thread_row(conn, r, user["id"]) for r in rows]}
@@ -1332,43 +1308,46 @@ def get_thread(thread_id: str, afterId: int = 0, user=Depends(require_user), con
     return {"thread": data, "unreadTotal": _unread_total(conn, user["id"])}
 
 
-def _ensure_inquiry_thread(conn, buyer_id: str, item_row, msg_text: str):
+def _ensure_inquiry_thread(conn, buyer_id: str, item_row, msg_text: Optional[str] = None):
     now = int(time.time())
+    cleaned = (msg_text or "").strip()
     existing = conn.execute(
         "SELECT * FROM threads WHERE item_id = ? AND buyer_id = ? AND seller_id = ?",
         (item_row["id"], buyer_id, item_row["seller_id"]),
     ).fetchone()
     if existing:
         tid = existing["id"]
+        if not cleaned:
+            return tid
         conn.execute(
             "UPDATE threads SET last_text = ?, unread_seller = unread_seller + 1, updated_ts = ? WHERE id = ?",
-            (msg_text, now, tid),
+            (cleaned, now, tid),
         )
     else:
         tid = "t_" + uuid.uuid4().hex[:10]
         conn.execute(
             """
             INSERT INTO threads (id, item_id, buyer_id, seller_id, is_system, last_text, last_time, unread_buyer, unread_seller, updated_ts)
-            VALUES (?, ?, ?, ?, 0, ?, '刚刚', 0, 1, ?)
+            VALUES (?, ?, ?, ?, 0, ?, '刚刚', 0, ?, ?)
             """,
-            (tid, item_row["id"], buyer_id, item_row["seller_id"], msg_text, now),
+            (tid, item_row["id"], buyer_id, item_row["seller_id"], cleaned, 1 if cleaned else 0, now),
         )
-    conn.execute(
-        "INSERT INTO thread_messages (thread_id, sender_id, text, image_url, created_at) VALUES (?, ?, ?, '', ?)",
-        (tid, buyer_id, msg_text, now),
-    )
-
-    seller = conn.execute("SELECT * FROM users WHERE id = ?", (item_row["seller_id"],)).fetchone()
-    if seller and seller["is_seed"]:
-        reply = _seed_auto_reply(seller["name"], seller["campus"], False, msg_text)
+    if cleaned:
         conn.execute(
             "INSERT INTO thread_messages (thread_id, sender_id, text, image_url, created_at) VALUES (?, ?, ?, '', ?)",
-            (tid, seller["id"], reply, now + 1),
+            (tid, buyer_id, cleaned, now),
         )
-        conn.execute(
-            "UPDATE threads SET last_text = ?, unread_buyer = 0, unread_seller = 0, updated_ts = ? WHERE id = ?",
-            (reply, now + 1, tid),
-        )
+        seller = conn.execute("SELECT * FROM users WHERE id = ?", (item_row["seller_id"],)).fetchone()
+        if seller and seller["is_seed"]:
+            reply = _seed_auto_reply(seller["name"], seller["campus"], False, cleaned)
+            conn.execute(
+                "INSERT INTO thread_messages (thread_id, sender_id, text, image_url, created_at) VALUES (?, ?, ?, '', ?)",
+                (tid, seller["id"], reply, now + 1),
+            )
+            conn.execute(
+                "UPDATE threads SET last_text = ?, unread_buyer = 0, unread_seller = 0, updated_ts = ? WHERE id = ?",
+                (reply, now + 1, tid),
+            )
     conn.commit()
     return tid
 
@@ -1376,8 +1355,6 @@ def _ensure_inquiry_thread(conn, buyer_id: str, item_row, msg_text: str):
 @app.post("/api/threads/inquiry")
 def start_inquiry(
     body: InquiryBody,
-    request: Request,
-    background_tasks: BackgroundTasks,
     user=Depends(require_edu_verified),
     conn=Depends(get_db),
 ):
@@ -1389,26 +1366,11 @@ def start_inquiry(
     if _is_blocked_pair(conn, user["id"], item["seller_id"]):
         raise ApiError(403, "USER_BLOCKED", "当前无法与该用户发起对话")
 
-    msg_text = (body.text or "").strip() or f"你好，我对「{item['title']}」感兴趣，请问还在吗？"
-    _assert_clean_content(msg_text)
+    msg_text = (body.text or "").strip()
+    if msg_text:
+        _assert_clean_content(msg_text)
     tid = _ensure_inquiry_thread(conn, user["id"], item, msg_text)
     row = conn.execute("SELECT * FROM threads WHERE id = ?", (tid,)).fetchone()
-    seller = conn.execute("SELECT * FROM users WHERE id = ?", (item["seller_id"],)).fetchone()
-    base = _base_url(request)
-    _queue_user_email(
-        background_tasks,
-        seller,
-        subject=f"【理淘 Litao】{user['name']} 咨询了你的闲置商品",
-        heading=f"同学「{user['name']}」向你发起商品咨询",
-        lines=[
-            f"咨询商品：{item['title']}（¥{item['price']}）",
-            f"对方留言：{msg_text}",
-            f"咨询校区：{user['campus']}",
-        ],
-        cta_label="打开会话回复",
-        cta_url=f"{base}/chat.html?tid={tid}" if base else "",
-        cooldown_key=f"chat:{tid}:{item['seller_id']}",
-    )
     return {"ok": True, "thread": _serialize_thread_row(conn, row, user["id"])}
 
 
@@ -1416,8 +1378,6 @@ def start_inquiry(
 def send_chat_message(
     thread_id: str,
     body: ChatSendBody,
-    request: Request,
-    background_tasks: BackgroundTasks,
     user=Depends(require_edu_verified),
     conn=Depends(get_db),
 ):
@@ -1466,22 +1426,6 @@ def send_chat_message(
         (last_text, unread_buyer, unread_seller, last_ts, thread_id),
     )
     conn.commit()
-
-    if partner and not partner["is_seed"]:
-        base = _base_url(request)
-        _queue_user_email(
-            background_tasks,
-            partner,
-            subject=f"【理淘 Litao】收到 {user['name']} 的新消息",
-            heading=f"来自「{user['name']}」的校内私信提醒",
-            lines=[
-                f"消息内容：{text if text else '[对方发送了一张图片]'}",
-                f"发送时间：刚刚（15 分钟内同一会话不重复发信）",
-            ],
-            cta_label="回复 TA 的消息",
-            cta_url=f"{base}/chat.html?tid={thread_id}" if base else "",
-            cooldown_key=f"chat:{thread_id}:{partner_id}",
-        )
 
     msgs = conn.execute(
         "SELECT * FROM thread_messages WHERE thread_id = ? ORDER BY id ASC", (thread_id,)
@@ -1546,8 +1490,6 @@ def list_orders(user=Depends(require_user), conn=Depends(get_db)):
 @app.post("/api/orders")
 def create_order(
     body: CreateOrderBody,
-    request: Request,
-    background_tasks: BackgroundTasks,
     user=Depends(require_edu_verified),
     conn=Depends(get_db),
 ):
@@ -1583,23 +1525,6 @@ def create_order(
     conn.execute("UPDATE items SET status = '已预订' WHERE id = ?", (item["id"],))
     conn.commit()
     _ensure_inquiry_thread(conn, user["id"], item, f"我已发起交易预约（{campus}）：{note}")
-
-    seller_row = conn.execute("SELECT * FROM users WHERE id = ?", (item["seller_id"],)).fetchone()
-    base = _base_url(request)
-    _queue_user_email(
-        background_tasks,
-        seller_row,
-        subject=f"【理淘 Litao】有人预约购买你的「{item['title']}」",
-        heading="收到新的校内面交预约订单",
-        lines=[
-            f"商品名称：{item['title']}",
-            f"预约价格：¥{item['price']}",
-            f"买家同学：{user['name']}（{campus}）",
-            f"面交备注：{note}",
-        ],
-        cta_label="打开订单管理",
-        cta_url=f"{base}/orders.html" if base else "",
-    )
     return {"ok": True, "orderId": oid}
 
 
@@ -1607,8 +1532,6 @@ def create_order(
 def update_order(
     order_id: str,
     body: UpdateOrderBody,
-    request: Request,
-    background_tasks: BackgroundTasks,
     user=Depends(require_edu_verified),
     conn=Depends(get_db),
 ):
@@ -1618,8 +1541,6 @@ def update_order(
     if order["status"] != "待面交":
         raise ApiError(400, "ORDER_CLOSED", "该交易单已结束")
 
-    item_row = conn.execute("SELECT title, price FROM items WHERE id = ?", (order["item_id"],)).fetchone()
-    item_title = item_row["title"] if item_row else order["item_id"]
     now = int(time.time())
     if body.action == "complete":
         if order["buyer_id"] != user["id"]:
@@ -1634,38 +1555,6 @@ def update_order(
     else:
         raise ApiError(400, "INVALID_ACTION", "不支持的操作")
     conn.commit()
-
-    partner_id = order["seller_id"] if order["buyer_id"] == user["id"] else order["buyer_id"]
-    partner_row = conn.execute("SELECT * FROM users WHERE id = ?", (partner_id,)).fetchone()
-    base = _base_url(request)
-    if new_status == "已完成":
-        _queue_user_email(
-            background_tasks,
-            partner_row,
-            subject=f"【理淘 Litao】「{item_title}」买家已确认成交",
-            heading="交易已完成，欢迎互相评价",
-            lines=[
-                f"商品名称：{item_title}",
-                f"确认买家：{user['name']}",
-                "交易单状态已更新为「已完成」，快去给对方写一条评价吧。",
-            ],
-            cta_label="前往互评",
-            cta_url=f"{base}/orders.html" if base else "",
-        )
-    else:
-        _queue_user_email(
-            background_tasks,
-            partner_row,
-            subject=f"【理淘 Litao】「{item_title}」面交预约已取消",
-            heading="对方已取消本次交易预约",
-            lines=[
-                f"商品名称：{item_title}",
-                f"操作同学：{user['name']}",
-                "商品已自动恢复为「在售」状态。",
-            ],
-            cta_label="查看我的交易",
-            cta_url=f"{base}/orders.html" if base else "",
-        )
     return {"ok": True, "status": new_status}
 
 

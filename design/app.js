@@ -983,10 +983,13 @@
 
     if (contact){
       contact.addEventListener('click', async function(){
+        if (contact.disabled) return;
+        contact.disabled = true;
         try {
           var th = await window.Store.startInquiry(item.id);
           location.href = 'chat.html?tid=' + encodeURIComponent(th.id);
         } catch(err){
+          contact.disabled = false;
           handleActionError(err, '联系卖家');
         }
       });
@@ -1597,8 +1600,24 @@
     }
 
     var log = $('#chatlog');
-    var logsCache = (thread.logs || []).slice();
-    var lastId = thread.lastId || (logsCache.length ? logsCache[logsCache.length - 1].id || 0 : 0);
+    var logsCache = [];
+    var lastId = thread.lastId || 0;
+
+    function mergeLogs(incoming){
+      var seen = Object.create(null);
+      var out = [];
+      logsCache.concat(incoming || []).forEach(function(m){
+        if (!m) return;
+        var key = m.id ? ('id:' + m.id) : ('tmp:' + out.length + ':' + (m.text || '') + ':' + (m.imageUrl || ''));
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push(m);
+        if (m.id && m.id > lastId) lastId = m.id;
+      });
+      out.sort(function(a, b){ return (a.id || 0) - (b.id || 0); });
+      logsCache = out;
+    }
+    mergeLogs(thread.logs || []);
 
     function bubbleHtml(l){
       var inner = '';
@@ -1615,30 +1634,52 @@
         img.addEventListener('click', function(){ openLightbox([img.getAttribute('src')], 0); });
       });
     }
+
+    var input = $('#chatinput'), send = $('#chatsend'), imgInput = $('#chat-img-input');
+    var sending = false, polling = false;
+    var QUICK_PHRASES = ['你好，请问还在吗？', '可以小刀一点吗？', '方便校内面交吗？'];
+
     function renderLogs(logs, scroll){
-      logsCache = logs.slice();
-      log.innerHTML = logsCache.map(bubbleHtml).join('');
-      bindBubbleClicks();
+      if (logs && logs !== logsCache){
+        logsCache = [];
+        mergeLogs(logs);
+      }
+      if (!logsCache.length && !thread.system){
+        log.innerHTML =
+          '<div class="chatmeta">已连接卖家，直接输入消息或轻点下方快捷语沟通</div>' +
+          '<div class="chat-quick">' +
+            QUICK_PHRASES.map(function(q){ return '<button type="button" data-quick="'+esc(q)+'">'+esc(q)+'</button>'; }).join('') +
+          '</div>';
+        $$('[data-quick]', log).forEach(function(b){
+          b.addEventListener('click', function(){ sendText(b.getAttribute('data-quick')); });
+        });
+      } else {
+        log.innerHTML = logsCache.map(bubbleHtml).join('');
+        bindBubbleClicks();
+      }
       if (scroll !== false) log.scrollTop = log.scrollHeight;
     }
     renderLogs(logsCache, true);
 
-    var input = $('#chatinput'), send = $('#chatsend'), imgInput = $('#chat-img-input');
-    async function sendMsg(){
-      var v = input.value.trim(); if (!v) return;
+    async function sendText(v){
+      var text = (v || '').trim();
+      if (!text || sending) return;
       if (!window.Store.isEduVerified()){ showEduGateModal('发送交易消息'); return; }
+      sending = true;
       send.disabled = true;
       try {
-        var res = await window.Store.sendChat(thread.id, v, '');
-        input.value = '';
-        if (res.lastId) lastId = res.lastId;
+        var res = await window.Store.sendChat(thread.id, text, '');
+        if (input.value.trim() === text) input.value = '';
+        if (res.lastId && res.lastId > lastId) lastId = res.lastId;
         renderLogs(res.logs || [], true);
       } catch(err){
         handleActionError(err, '发送交易消息');
       } finally {
+        sending = false;
         send.disabled = false;
       }
     }
+    function sendMsg(){ return sendText(input.value); }
     if (imgInput){
       imgInput.addEventListener('change', async function(e){
         var file = e.target.files && e.target.files[0];
@@ -1649,7 +1690,7 @@
         try {
           var url = await window.Store.uploadImage(file);
           var res = await window.Store.sendChat(thread.id, '', url);
-          if (res.lastId) lastId = res.lastId;
+          if (res.lastId && res.lastId > lastId) lastId = res.lastId;
           renderLogs(res.logs || [], true);
         } catch(err){
           handleActionError(err, '发送图片消息');
@@ -1660,16 +1701,21 @@
     input.addEventListener('keydown', function(e){ if (e.key==='Enter'){ e.preventDefault(); sendMsg(); } });
 
     async function pollChat(){
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || polling || sending) return;
+      polling = true;
       try {
         var polled = await window.Store.threadPoll(thread.id, lastId);
         var fresh = polled.logs || [];
         if (fresh.length){
-          logsCache = logsCache.concat(fresh);
-          lastId = polled.lastId || lastId;
-          renderLogs(logsCache, true);
+          var before = logsCache.length;
+          mergeLogs(fresh);
+          if (polled.lastId && polled.lastId > lastId) lastId = polled.lastId;
+          if (logsCache.length > before) renderLogs(logsCache, true);
         }
       } catch(e){}
+      finally {
+        polling = false;
+      }
     }
     setInterval(pollChat, 2500);
     document.addEventListener('visibilitychange', pollChat);
@@ -1915,6 +1961,7 @@
         try {
           await window.Store.updateMe({ notify: next });
           render();
+          if (window.LT_REFRESH_BADGE) window.LT_REFRESH_BADGE();
           toast(next ? '已开启新消息提醒' : '已关闭新消息提醒');
         } catch(err){ toast(err.message || '保存失败'); }
       });

@@ -14,6 +14,9 @@
     var el = d.getElementById('nav-unread');
     if (!el) return;
     var n = typeof count === 'number' ? count : (window.Store ? window.Store.unreadTotal() : 0);
+    if (window.Store && window.Store.isLoggedIn && window.Store.isLoggedIn() && window.Store.me && !window.Store.me().notify){
+      n = 0;
+    }
     if (n > 0){
       el.textContent = n > 99 ? '99+' : String(n);
       el.style.display = 'inline-block';
