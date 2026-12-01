@@ -6,6 +6,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DESIGN_DIR = ROOT_DIR / "design"
 DATA_DIR = ROOT_DIR / "server" / "data"
 UPLOADS_DIR = ROOT_DIR / "server" / "uploads"
+DOWNLOADS_DIR = ROOT_DIR / "downloads"
 DB_PATH = DATA_DIR / "litao.db"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -32,6 +33,7 @@ for _k, _v in _parse_dotenv(ENV_PATH).items():
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _load_secret() -> str:
@@ -97,13 +99,48 @@ def get_runtime_flags() -> dict:
     """Dynamically read runtime feature/security switches from .env + env."""
     file_vals = _parse_dotenv(ENV_PATH)
 
-    def pick_bool(name: str, default: str) -> bool:
+    def pick_str(name: str, default: str = "") -> str:
         val = file_vals.get(name, "").strip()
-        if not val:
-            val = os.environ.get(name, default).strip()
-        return val.lower() in ("1", "true", "yes", "on")
+        if val:
+            return val
+        return os.environ.get(name, default).strip()
+
+    def pick_bool(name: str, default: str) -> bool:
+        return pick_str(name, default).lower() in ("1", "true", "yes", "on")
+
+    raw_admins = pick_str("ADMIN_EMAILS", "")
+    admin_emails = {x.strip().lower() for x in raw_admins.split(",") if x.strip()}
 
     return {
         "enable_dev_endpoints": pick_bool("ENABLE_DEV_ENDPOINTS", "false"),
         "seed_demo_items": pick_bool("SEED_DEMO_ITEMS", "true"),
+        "admin_emails": admin_emails,
+    }
+
+
+def get_app_version_info() -> dict:
+    """Read Android APK release metadata dynamically from .env + env."""
+    file_vals = _parse_dotenv(ENV_PATH)
+
+    def pick_str(name: str, default: str = "") -> str:
+        val = file_vals.get(name, "").strip()
+        if val:
+            return val
+        return os.environ.get(name, default).strip()
+
+    def pick_int(name: str, default: int) -> int:
+        try:
+            return int(pick_str(name, str(default)))
+        except ValueError:
+            return default
+
+    return {
+        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 4),
+        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.2.0"),
+        "minVersionCode": pick_int("APP_MIN_VERSION_CODE", 1),
+        "downloadUrl": pick_str("APP_DOWNLOAD_URL", "/downloads/litao-njust.apk"),
+        "releaseNotes": pick_str(
+            "APP_RELEASE_NOTES",
+            "1. 新增交易/咨询离线邮件提醒与账号注销安全控制；\n2. 新增合规协议、敏感词过滤与运营审核机制；\n3. 优化新版本自动检测下载体验。",
+        ),
     }

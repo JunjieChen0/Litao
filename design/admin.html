@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-layout="grid">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app">
+<title>管理审核后台 · 理淘</title>
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="shell.js"></script>
+<script src="app.js"></script>
+<style>
+.adm-head{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:var(--sp-3) var(--sp-4)}
+.adm-stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:12px 8px;text-align:center;box-shadow:var(--shadow-1)}
+.adm-stat b{display:block;font-size:18px;color:var(--primary-deep)}
+.adm-stat small{font-size:11px;color:var(--muted)}
+.adm-tabs{display:flex;gap:8px;padding:0 var(--sp-4) var(--sp-3)}
+.adm-tabs .chip{flex:1;justify-content:center}
+.adm-card{margin:0 var(--sp-4) 10px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-1)}
+.adm-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.adm-card-top b{font-size:14px;color:var(--ink)}
+.adm-card-meta{font-size:12px;color:var(--muted);line-height:1.55}
+.adm-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.adm-toolbar{display:flex;gap:8px;padding:0 var(--sp-4) 10px}
+.adm-toolbar .input{height:40px;font-size:13px;flex:1}
+.adm-toolbar .btn{width:auto;height:40px;padding:0 14px;font-size:13px}
+</style>
+</head>
+<body data-page="admin" data-tabbar="none">
+
+<div class="topnav">
+  <a class="iconbtn" href="settings.html" aria-label="返回"><svg class="ti" viewBox="0 0 24 24"><use href="#i-back"/></svg></a>
+  <h1>运营审核后台</h1>
+  <button type="button" class="iconbtn" id="adm-refresh" aria-label="刷新"><svg class="ti" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+</div>
+
+<div id="adm-root"></div>
+
+</body>
+</html>

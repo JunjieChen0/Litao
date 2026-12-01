@@ -251,6 +251,39 @@
     });
   }
 
+  /* —— App 版本检测自更新 —— */
+  async function checkAppUpdate(manual){
+    try {
+      var info = await window.Store.appVersion();
+      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 4;
+      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.2.0';
+      if (Number(info.versionCode || 0) > localCode){
+        var mustForce = localCode < Number(info.minVersionCode || 1);
+        var dlgOpts = {
+          title: '发现新版本 v' + (info.versionName || ''),
+          desc: '当前版本 v' + localName + '。建议更新到最新版以体验完整功能：',
+          extraHtml: '<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.6;white-space:pre-line">' + esc(info.releaseNotes || '') + '</div>',
+          confirmText: info.apkAvailable === false ? '去网页查看' : '立即下载更新',
+          cancelText: mustForce ? '暂不' : '稍后再说',
+          onConfirm: function(){
+            var target = info.downloadUrl || '/downloads/litao-njust.apk';
+            if (window.LitaoNative && window.LitaoNative.openExternalUrl){
+              window.LitaoNative.openExternalUrl(target);
+            } else {
+              window.open(target, '_blank');
+            }
+          }
+        };
+        confirmDialog(dlgOpts);
+      } else if (manual){
+        toast('当前已是最新版本（v' + localName + '）');
+      }
+    } catch(err){
+      if (manual) toast('检查更新失败，请稍后再试');
+    }
+  }
+  window._ltCheckUpdate = checkAppUpdate;
+
   /* —— 账号与教育邮箱门禁 —— */
   function requireLoginGate(actionName){
     confirmDialog({
@@ -427,6 +460,11 @@
 
     regForm.addEventListener('submit', async function(e){
       e.preventDefault();
+      var agreeEl = $('#r-agree');
+      if (agreeEl && !agreeEl.checked){
+        toast('请先阅读并同意《理淘用户服务协议与隐私政策》');
+        return;
+      }
       var email = ($('#r-email').value || '').trim();
       var code = ($('#r-code').value || '').trim();
       var name = ($('#r-name').value || '').trim();
@@ -635,6 +673,10 @@
       if (rfBtn) rfBtn.addEventListener('click', function(){
         loadPage(1, true).then(function(){ toast('已刷新最新闲置'); });
       });
+    }
+    if (window.LitaoNative && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('litao.upd.checked') !== '1'){
+      sessionStorage.setItem('litao.upd.checked', '1');
+      if (window._ltCheckUpdate) window._ltCheckUpdate(false);
     }
   };
 
@@ -1683,14 +1725,19 @@
 
   /* 设置 */
   pages.settings = function(){
-    var campusWrap = $('#campus-pills'), campusCur = $('#campus-cur'), notifyBtn = $('#notify-switch'), resetBtn = $('#reset');
+    var campusWrap = $('#campus-pills'), campusCur = $('#campus-cur'), notifyBtn = $('#notify-switch');
     var emailEl = $('#set-email'), loginLink = $('#set-login-link');
     var eduDesc = $('#set-edu-desc'), eduBadge = $('#set-edu-badge');
-    var profRow = $('#set-profile-edit'), bioPrev = $('#set-bio-preview');
+    var adminRow = $('#set-admin-row'), profRow = $('#set-profile-edit'), bioPrev = $('#set-bio-preview');
     var pwRow = $('#set-pw-row'), blocksRow = $('#set-blocks-row');
+    var updateRow = $('#set-update-row'), verDesc = $('#set-version-desc'), delRow = $('#set-del-account');
     var logoutWrap = $('#logout-wrap'), logoutBtn = $('#logout-btn');
     var resetBtn = $('#reset'), extraWrap = $('#extra-tools-wrap');
-    var aboutVer = $('#about-version');
+    var aboutVer = $('#about-version'), aboutTitle = $('#about-version-title');
+
+    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.2.0';
+    if (verDesc) verDesc.textContent = '当前版本 v' + localVerName;
+    if (aboutTitle) aboutTitle.textContent = '理淘 Litao · v' + localVerName;
 
     if (aboutVer && window.LitaoNative && window.LitaoNative.openServerConfig){
       var tapCount = 0, tapTimer = null;
@@ -1713,9 +1760,11 @@
         loginLink.textContent = logged ? '查看主页' : '去登录';
         loginLink.href = logged ? ('seller.html?id=' + encodeURIComponent(u.id)) : 'auth.html?next=settings.html';
       }
+      if (adminRow) adminRow.style.display = (logged && u.isAdmin) ? 'flex' : 'none';
       if (profRow) profRow.style.display = logged ? 'flex' : 'none';
       if (pwRow) pwRow.style.display = logged ? 'flex' : 'none';
       if (blocksRow) blocksRow.style.display = logged ? 'flex' : 'none';
+      if (delRow) delRow.style.display = logged ? 'flex' : 'none';
       if (bioPrev && logged){
         bioPrev.textContent = (u.avatarUrl ? '已设置头像 · ' : '默认文字头像 · ') + (u.bio || '未填写个人简介');
       }
@@ -1887,6 +1936,33 @@
         });
       });
     }
+    if (updateRow){
+      updateRow.addEventListener('click', function(e){
+        e.preventDefault();
+        if (window._ltCheckUpdate) window._ltCheckUpdate(true);
+      });
+    }
+    if (delRow){
+      delRow.addEventListener('click', function(e){
+        e.preventDefault();
+        confirmDialog({
+          title: '确认永久注销账号？',
+          desc: '注销后将删除你的个人账号、头像及已发布闲置记录且不可恢复；须输入当前登录密码验证。',
+          extraHtml: '<div style="margin-top:10px"><input class="input" id="del-pw" type="password" style="height:44px" placeholder="请输入当前登录密码"></div>',
+          confirmText: '确认注销',
+          danger: true,
+          onConfirm: async function(mask){
+            var pw = ($('#del-pw', mask) && $('#del-pw', mask).value) || '';
+            if (!pw){ toast('请输入登录密码'); return; }
+            try {
+              await window.Store.deleteAccount(pw);
+              toast('账号已注销');
+              setTimeout(function(){ location.href = 'home.html'; }, 500);
+            } catch(err){ toast(err.message || '注销失败'); }
+          }
+        });
+      });
+    }
     if (logoutBtn){
       logoutBtn.addEventListener('click', function(){
         confirmDialog({
@@ -1903,6 +1979,146 @@
       });
     }
     render();
+  };
+
+  /* 运营审核后台 */
+  pages.admin = async function(){
+    var root = $('#adm-root');
+    if (!window.Store.isLoggedIn()){
+      root.innerHTML = gateCard('请先登录管理员账号', '登录后方可进入校园运营审核后台。', '去登录', 'auth.html?next=admin.html');
+      return;
+    }
+    if (!window.Store.me().isAdmin){
+      root.innerHTML = emptyState('无管理员权限', '请在服务端 .env 配置 ADMIN_EMAILS 后重新访问', 'settings.html', '返回设置');
+      return;
+    }
+
+    var tab = 'reports', kw = '', repStatus = '待处理';
+    async function load(){
+      try {
+        var ov = await window.Store.adminOverview();
+        var bodyHtml = '';
+        if (tab === 'reports'){
+          var reps = await window.Store.adminReports(repStatus);
+          bodyHtml =
+            '<div class="chips" style="padding:0 16px 10px">' +
+              ['待处理','全部','已下架商品','已封禁用户','已驳回'].map(function(st){
+                return '<button type="button" class="chip'+(repStatus===st?' on':'')+'" data-repst="'+st+'">'+st+'</button>';
+              }).join('') +
+            '</div>' +
+            (reps.length ? reps.map(function(r){
+              var isPend = r.status === '待处理';
+              return '<div class="adm-card">' +
+                '<div class="adm-card-top"><b>'+(r.targetType==='item'?'商品举报':'用户举报')+' · '+esc(r.reason)+'</b><span class="stat '+(isPend?'warn':'on')+'">'+esc(r.status)+'</span></div>' +
+                '<div class="adm-card-meta">对象：'+esc(r.targetLabel)+'（状态：'+esc(r.targetStatus)+'）<br>举报人：'+esc(r.reporterName)+' · '+esc(r.time) +
+                  (r.detail ? ('<br>详情：'+esc(r.detail)) : '') +
+                  (r.handledNote ? ('<br>处理备注：'+esc(r.handledNote)) : '') +
+                '</div>' +
+                (isPend ? '<div class="adm-acts">' +
+                  '<button type="button" class="btn btn-sm btn-ghost" data-rh="dismiss" data-rid="'+esc(r.id)+'">驳回</button>' +
+                  (r.targetType==='item' ? '<button type="button" class="btn btn-sm btn-soft" data-rh="takedown_item" data-rid="'+esc(r.id)+'">下架商品</button>' : '') +
+                  (r.targetOwnerId ? '<button type="button" class="btn btn-sm btn-danger" data-rh="ban_user" data-rid="'+esc(r.id)+'">封禁账号</button>' : '') +
+                '</div>' : '') +
+              '</div>';
+            }).join('') : emptyState('暂无举报记录', '当前筛选下没有待核实举报'));
+        } else if (tab === 'items'){
+          var items = await window.Store.adminItems(kw, '全部');
+          bodyHtml =
+            '<div class="adm-toolbar"><input class="input" id="adm-q" value="'+esc(kw)+'" placeholder="搜索商品标题或卖家"><button type="button" class="btn btn-soft" id="adm-search-go">搜索</button></div>' +
+            (items.length ? items.map(function(it){
+              var off = it.status !== '在售';
+              return '<div class="adm-card">' +
+                '<div class="adm-card-top"><b>'+esc(it.title)+'</b><span class="stat '+(off?'off':'on')+'">'+esc(it.status)+'</span></div>' +
+                '<div class="adm-card-meta">¥'+it.price+' · '+esc(it.category)+' · 卖家：'+esc(it.seller.name)+'（'+esc(it.seller.campus)+'）</div>' +
+                '<div class="adm-acts">' +
+                  '<a class="btn btn-sm btn-ghost" href="detail.html?id='+encodeURIComponent(it.id)+'">查看</a>' +
+                  '<button type="button" class="btn btn-sm '+(off?'btn-soft':'btn-danger')+'" data-itd="'+esc(it.id)+'" data-next="'+(off?'在售':'已下架')+'">'+(off?'恢复上架':'强制下架')+'</button>' +
+                '</div></div>';
+            }).join('') : emptyState('没有匹配商品'));
+        } else {
+          var users = await window.Store.adminUsers(kw);
+          bodyHtml =
+            '<div class="adm-toolbar"><input class="input" id="adm-q" value="'+esc(kw)+'" placeholder="搜索昵称或邮箱"><button type="button" class="btn btn-soft" id="adm-search-go">搜索</button></div>' +
+            (users.length ? users.map(function(u){
+              return '<div class="adm-card">' +
+                '<div class="adm-card-top"><b>'+esc(u.name)+(u.isAdmin?' (管理员)':'')+'</b><span class="stat '+(u.isBanned?'off':'on')+'">'+(u.isBanned?'已封禁':(u.eduVerified?'已认证':'未认证'))+'</span></div>' +
+                '<div class="adm-card-meta">'+esc(u.campus)+' · '+esc(u.emailMasked)+(u.eduEmailMasked?' · 校邮 '+esc(u.eduEmailMasked):'')+(u.banReason?'<br>封禁原因：'+esc(u.banReason):'')+'</div>' +
+                (!u.isAdmin ? '<div class="adm-acts">' +
+                  '<button type="button" class="btn btn-sm '+(u.isBanned?'btn-soft':'btn-danger')+'" data-uban="'+esc(u.id)+'" data-next="'+(u.isBanned?'0':'1')+'">'+(u.isBanned?'解除封禁':'封禁账号')+'</button>' +
+                '</div>' : '') + '</div>';
+            }).join('') : emptyState('没有匹配用户'));
+        }
+
+        root.innerHTML =
+          '<div class="adm-head">' +
+            '<div class="adm-stat"><b>'+ov.pendingReportCount+'</b><small>待处理举报</small></div>' +
+            '<div class="adm-stat"><b>'+ov.activeItemCount+'</b><small>在售商品</small></div>' +
+            '<div class="adm-stat"><b>'+ov.userCount+'</b><small>注册用户 ('+ov.eduVerifiedCount+'认证)</small></div>' +
+          '</div>' +
+          (ov.seedItemCount > 0 ? '<div style="padding:0 16px 10px"><button type="button" class="btn btn-sm btn-ghost" id="adm-purge-seed" style="width:100%">清理 '+ov.seedItemCount+' 条示例商品（仅留真实用户发布）</button></div>' : '') +
+          '<div class="adm-tabs">' +
+            '<button type="button" class="chip'+(tab==='reports'?' on':'')+'" data-admtab="reports">举报审核</button>' +
+            '<button type="button" class="chip'+(tab==='items'?' on':'')+'" data-admtab="items">商品管控</button>' +
+            '<button type="button" class="chip'+(tab==='users'?' on':'')+'" data-admtab="users">用户管控</button>' +
+          '</div>' + bodyHtml;
+
+        $$('[data-admtab]', root).forEach(function(b){
+          b.addEventListener('click', function(){ tab = b.getAttribute('data-admtab'); kw = ''; load(); });
+        });
+        $$('[data-repst]', root).forEach(function(b){
+          b.addEventListener('click', function(){ repStatus = b.getAttribute('data-repst'); load(); });
+        });
+        var sBtn = $('#adm-search-go', root);
+        if (sBtn) sBtn.addEventListener('click', function(){ kw = ($('#adm-q', root).value || '').trim(); load(); });
+        var purge = $('#adm-purge-seed', root);
+        if (purge) purge.addEventListener('click', function(){
+          confirmDialog({
+            title: '确认清理预设示例商品？',
+            desc: '将移除预设的示例商品，保留所有真实用户与交易数据。',
+            confirmText: '确认清理',
+            danger: true,
+            onConfirm: async function(){
+              var res = await window.Store.adminPurgeSeed();
+              toast('已清理 ' + (res.deletedCount || 0) + ' 条示例商品');
+              load();
+            }
+          });
+        });
+        $$('[data-rh]', root).forEach(function(b){
+          b.addEventListener('click', async function(){
+            try {
+              var res = await window.Store.adminHandleReport(b.getAttribute('data-rid'), b.getAttribute('data-rh'), '管理员审核处理');
+              toast('处理完成：' + res.status);
+              load();
+            } catch(err){ toast(err.message || '处理失败'); }
+          });
+        });
+        $$('[data-itd]', root).forEach(function(b){
+          b.addEventListener('click', async function(){
+            try {
+              await window.Store.adminTakedownItem(b.getAttribute('data-itd'), b.getAttribute('data-next'));
+              toast('商品状态已更新');
+              load();
+            } catch(err){ toast(err.message || '操作失败'); }
+          });
+        });
+        $$('[data-uban]', root).forEach(function(b){
+          b.addEventListener('click', async function(){
+            try {
+              var nextBan = b.getAttribute('data-next') === '1';
+              await window.Store.adminBanUser(b.getAttribute('data-uban'), nextBan, nextBan ? '管理员核查封禁' : '');
+              toast(nextBan ? '已封禁该账号并踢下线' : '已解除封禁');
+              load();
+            } catch(err){ toast(err.message || '操作失败'); }
+          });
+        });
+      } catch(err){
+        root.innerHTML = emptyState('加载后台失败', err.message || '请稍后重试', 'settings.html', '返回设置');
+      }
+    }
+    var refBtn = $('#adm-refresh');
+    if (refBtn) refBtn.addEventListener('click', load);
+    await load();
   };
 
   /* —— 启动 —— */

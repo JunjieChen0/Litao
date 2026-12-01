@@ -59,25 +59,35 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def sign_session(user_id: str) -> str:
+def sign_session(user_id: str, token_version: int = 1) -> str:
     exp = int(time.time()) + SESSION_TTL
-    payload = f"{user_id}.{exp}"
+    payload = f"{user_id}.{int(token_version)}.{exp}"
     sig = hmac.new(APP_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def verify_session(token: Optional[str]) -> Optional[str]:
-    if not token or token.count(".") != 2:
+def verify_session(token: Optional[str]) -> Optional[tuple[str, int]]:
+    if not token:
         return None
+    parts = token.split(".")
     try:
-        user_id, exp_str, sig = token.split(".", 2)
+        if len(parts) == 4:
+            user_id, ver_str, exp_str, sig = parts
+            token_version = int(ver_str)
+            payload = f"{user_id}.{ver_str}.{exp_str}"
+        elif len(parts) == 3:
+            user_id, exp_str, sig = parts
+            token_version = 1
+            payload = f"{user_id}.{exp_str}"
+        else:
+            return None
+
         if int(exp_str) < int(time.time()):
             return None
-        payload = f"{user_id}.{exp_str}"
         expected = hmac.new(APP_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expected):
             return None
-        return user_id
+        return user_id, token_version
     except Exception:
         return None
 

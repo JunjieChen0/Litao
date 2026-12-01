@@ -28,6 +28,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -323,6 +324,55 @@ class MainActivity : AppCompatActivity() {
     inner class LitaoBridge {
         @JavascriptInterface
         fun isAndroidApp(): Boolean = true
+
+        @JavascriptInterface
+        fun getVersionCode(): Int {
+            return try {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(
+                        packageName,
+                        android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(packageName, 0)
+                }
+                PackageInfoCompat.getLongVersionCode(pkgInfo).toInt()
+            } catch (_: Exception) {
+                4
+            }
+        }
+
+        @JavascriptInterface
+        fun getVersionName(): String {
+            return try {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(
+                        packageName,
+                        android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(packageName, 0)
+                }
+                pkgInfo.versionName ?: "1.2.0"
+            } catch (_: Exception) {
+                "1.2.0"
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(rawUrl: String) {
+            val clean = rawUrl.trim()
+            val target = when {
+                clean.startsWith("http://") || clean.startsWith("https://") -> clean
+                clean.startsWith("/") -> "${getCurrentServerUrl()}$clean"
+                else -> "${getCurrentServerUrl()}/$clean"
+            }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+            } catch (_: Exception) {}
+        }
 
         @JavascriptInterface
         fun getServerUrl(): String = getCurrentServerUrl()

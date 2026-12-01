@@ -315,6 +315,48 @@ window.Store = (function(){
     return req('POST', '/api/blocks/' + encodeURIComponent(targetId) + '/toggle');
   }
 
+  async function deleteAccount(password){
+    var res = await req('POST', '/api/me/delete', { password: password });
+    _user = null;
+    _favIds = [];
+    if (window.LT_REFRESH_BADGE) window.LT_REFRESH_BADGE(0);
+    return res;
+  }
+  async function appVersion(){
+    return req('GET', '/api/app/version');
+  }
+  async function adminOverview(){
+    return req('GET', '/api/admin/overview');
+  }
+  async function adminReports(status){
+    var q = status ? ('?status=' + encodeURIComponent(status)) : '';
+    var res = await req('GET', '/api/admin/reports' + q);
+    return res.reports || [];
+  }
+  async function adminHandleReport(id, action, note){
+    return req('POST', '/api/admin/reports/' + encodeURIComponent(id) + '/handle', { action: action, note: note || '' });
+  }
+  async function adminUsers(q){
+    var res = await req('GET', '/api/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    return res.users || [];
+  }
+  async function adminBanUser(id, banned, reason){
+    return req('POST', '/api/admin/users/' + encodeURIComponent(id) + '/ban', { banned: !!banned, reason: reason || '' });
+  }
+  async function adminItems(q, status){
+    var qs = [];
+    if (q) qs.push('q=' + encodeURIComponent(q));
+    if (status) qs.push('status=' + encodeURIComponent(status));
+    var res = await req('GET', '/api/admin/items' + (qs.length ? '?' + qs.join('&') : ''));
+    return res.items || [];
+  }
+  async function adminTakedownItem(id, status){
+    return req('POST', '/api/admin/items/' + encodeURIComponent(id) + '/takedown', { status: status });
+  }
+  async function adminPurgeSeed(){
+    return req('POST', '/api/admin/purge-seed');
+  }
+
   async function resetSeed(){
     var res = await req('POST', '/api/dev/reset-seed');
     await bootstrap(true);
@@ -346,6 +388,7 @@ window.Store = (function(){
     resetPassword: resetPassword,
     changePassword: changePassword,
     logout: logout,
+    deleteAccount: deleteAccount,
     updateMe: updateMe,
     uploadAvatar: uploadAvatar,
     sendEduCode: sendEduCode,
@@ -377,6 +420,15 @@ window.Store = (function(){
     submitReport: submitReport,
     getBlocks: getBlocks,
     toggleBlock: toggleBlock,
+    appVersion: appVersion,
+    adminOverview: adminOverview,
+    adminReports: adminReports,
+    adminHandleReport: adminHandleReport,
+    adminUsers: adminUsers,
+    adminBanUser: adminBanUser,
+    adminItems: adminItems,
+    adminTakedownItem: adminTakedownItem,
+    adminPurgeSeed: adminPurgeSeed,
     resetSeed: resetSeed,
     history: history,
     addHistory: addHistory,

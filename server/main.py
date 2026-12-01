@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
@@ -26,9 +26,19 @@ from .auth import (
     verify_password,
     verify_session,
 )
-from .config import DESIGN_DIR, SESSION_COOKIE, SESSION_TTL, UPLOADS_DIR, get_runtime_flags, get_smtp_config
-from .db import create_welcome_thread, get_conn, init_db, reset_seed_items
-from .mailer import send_verification_email
+from .config import (
+    DESIGN_DIR,
+    DOWNLOADS_DIR,
+    SESSION_COOKIE,
+    SESSION_TTL,
+    UPLOADS_DIR,
+    get_app_version_info,
+    get_runtime_flags,
+    get_smtp_config,
+)
+from .db import SEED_ITEMS, create_welcome_thread, get_conn, init_db, reset_seed_items
+from .mailer import send_notification_email, send_verification_email
+from .moderation import find_blocked_keyword
 
 CAMPUSES = {"南京校区", "江阴校区", "盱眙基地"}
 CATEGORIES = {"教材", "电子", "生活", "服饰", "运动", "文具", "家具", "其他"}
@@ -67,16 +77,22 @@ def get_db():
 
 def get_optional_user(request: Request, conn=Depends(get_db)):
     token = request.cookies.get(SESSION_COOKIE)
-    uid = verify_session(token)
-    if not uid:
+    parsed = verify_session(token)
+    if not parsed:
         return None
+    uid, tok_ver = parsed
     row = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0", (uid,)).fetchone()
+    if not row or int(row["token_version"] or 1) != tok_ver:
+        return None
     return row
 
 
 def require_user(user=Depends(get_optional_user)):
     if not user:
         raise ApiError(401, "AUTH_REQUIRED", "请先登录后再操作")
+    if user["is_banned"]:
+        reason = user["ban_reason"] or "违反校园二手交易规范"
+        raise ApiError(403, "ACCOUNT_BANNED", f"账号已被限制使用：{reason}")
     return user
 
 
@@ -84,6 +100,65 @@ def require_edu_verified(user=Depends(require_user)):
     if not user["edu_verified"]:
         raise ApiError(403, "EDU_EMAIL_REQUIRED", "需关联南理工教育邮箱（@njust.edu.cn）后方可发布与交易")
     return user
+
+
+def _is_admin(user) -> bool:
+    if not user:
+        return False
+    if bool(user["is_admin"]):
+        return True
+    admins = get_runtime_flags()["admin_emails"]
+    if (user["email"] or "").lower() in admins:
+        return True
+    if user["edu_verified"] and (user["edu_email"] or "").lower() in admins:
+        return True
+    return False
+
+
+def require_admin(user=Depends(require_user)):
+    if not _is_admin(user):
+        raise ApiError(403, "ADMIN_REQUIRED", "仅平台管理员可执行此操作")
+    return user
+
+
+def _assert_clean_content(*texts: Optional[str]) -> None:
+    hit = find_blocked_keyword(*texts)
+    if hit:
+        raise ApiError(400, "CONTENT_MODERATION", f"内容包含违禁或高危词汇（「{hit}」），请修改后再提交")
+
+
+_NOTIFY_COOLDOWN: dict[str, float] = {}
+
+
+def _base_url(request: Optional[Request]) -> str:
+    if request is None:
+        return ""
+    return str(request.base_url).rstrip("/")
+
+
+def _queue_user_email(
+    background_tasks: BackgroundTasks,
+    user_row,
+    subject: str,
+    heading: str,
+    lines: list[str],
+    cta_label: str = "打开理淘查看",
+    cta_url: str = "",
+    cooldown_key: Optional[str] = None,
+    cooldown_sec: int = 900,
+) -> None:
+    if not user_row or user_row["is_seed"] or not user_row["notify"] or user_row["is_banned"]:
+        return
+    if cooldown_key:
+        now = time.time()
+        last = _NOTIFY_COOLDOWN.get(cooldown_key, 0.0)
+        if now - last < cooldown_sec:
+            return
+        _NOTIFY_COOLDOWN[cooldown_key] = now
+    to_email = user_row["edu_email"] if (user_row["edu_verified"] and user_row["edu_email"]) else user_row["email"]
+    if not to_email:
+        return
+    background_tasks.add_task(send_notification_email, to_email, subject, heading, lines, cta_label, cta_url)
 
 
 def _format_ts(ts: int) -> str:
@@ -199,6 +274,7 @@ def _serialize_user(conn, user) -> dict:
         "soldCount": stats["soldCount"],
         "ratingAvg": stats["ratingAvg"],
         "reviewCount": stats["reviewCount"],
+        "isAdmin": _is_admin(user),
         "devEndpointsEnabled": flags["enable_dev_endpoints"],
     }
 
@@ -252,8 +328,13 @@ def _seed_auto_reply(seller_name: str, campus: str, is_system: bool, msg: str) -
     return f"好的同学，已收到你的消息！我们在{campus}校内约时间面交就行～"
 
 
-def _set_session_cookie(response: Response, user_id: str, request: Optional[Request] = None) -> None:
-    token = sign_session(user_id)
+def _set_session_cookie(
+    response: Response,
+    user_id: str,
+    request: Optional[Request] = None,
+    token_version: int = 1,
+) -> None:
+    token = sign_session(user_id, token_version)
     is_https = False
     if request is not None:
         proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
@@ -378,6 +459,24 @@ class CreateReportBody(BaseModel):
     detail: str = Field(default="", max_length=300)
 
 
+class DeleteAccountBody(BaseModel):
+    password: str
+
+
+class AdminReportActionBody(BaseModel):
+    action: str
+    note: str = Field(default="", max_length=200)
+
+
+class AdminBanBody(BaseModel):
+    banned: bool
+    reason: str = Field(default="", max_length=120)
+
+
+class AdminItemTakedownBody(BaseModel):
+    status: str
+
+
 # ---------- Auth & Account ----------
 
 @app.get("/api/health")
@@ -422,6 +521,7 @@ def register(body: RegisterBody, request: Request, response: Response, conn=Depe
         raise ApiError(400, "INVALID_EMAIL", "请输入有效的邮箱地址")
     if not name:
         raise ApiError(400, "INVALID_NAME", "请输入昵称")
+    _assert_clean_content(name)
 
     taken = conn.execute("SELECT id FROM users WHERE email = ? OR edu_email = ?", (email, email)).fetchone()
     if taken:
@@ -453,7 +553,7 @@ def register(body: RegisterBody, request: Request, response: Response, conn=Depe
     )
     conn.commit()
     create_welcome_thread(conn, uid)
-    _set_session_cookie(response, uid, request)
+    _set_session_cookie(response, uid, request, token_version=1)
     user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
     return {"ok": True, "user": _serialize_user(conn, user)}
 
@@ -465,7 +565,10 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
     user = conn.execute("SELECT * FROM users WHERE email = ? AND is_seed = 0", (email,)).fetchone()
     if not user or not verify_password(body.password, user["password_hash"]):
         raise ApiError(401, "INVALID_CREDENTIALS", "邮箱或密码不正确")
-    _set_session_cookie(response, user["id"], request)
+    if user["is_banned"]:
+        reason = user["ban_reason"] or "违反校园二手交易规范"
+        raise ApiError(403, "ACCOUNT_BANNED", f"账号已被封禁：{reason}")
+    _set_session_cookie(response, user["id"], request, token_version=int(user["token_version"] or 1))
     return {"ok": True, "user": _serialize_user(conn, user)}
 
 
@@ -501,24 +604,94 @@ def reset_password(body: ResetPasswordBody, conn=Depends(get_db)):
     if not ok:
         raise ApiError(400, "INVALID_CODE", err)
 
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.newPassword), user["id"]))
+    conn.execute(
+        "UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?",
+        (hash_password(body.newPassword), user["id"]),
+    )
     conn.commit()
-    return {"ok": True, "message": "密码已重置，请使用新密码登录"}
+    return {"ok": True, "message": "密码已重置，所有旧设备登录态已失效，请使用新密码登录"}
 
 
 @app.post("/api/auth/change-password")
-def change_password(body: ChangePasswordBody, user=Depends(require_user), conn=Depends(get_db)):
+def change_password(
+    body: ChangePasswordBody,
+    request: Request,
+    response: Response,
+    user=Depends(require_user),
+    conn=Depends(get_db),
+):
     if not verify_password(body.oldPassword, user["password_hash"]):
         raise ApiError(400, "INVALID_PASSWORD", "当前密码不正确")
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.newPassword), user["id"]))
+    new_ver = int(user["token_version"] or 1) + 1
+    conn.execute(
+        "UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?",
+        (hash_password(body.newPassword), new_ver, user["id"]),
+    )
     conn.commit()
-    return {"ok": True, "message": "密码修改成功"}
+    _set_session_cookie(response, user["id"], request, token_version=new_ver)
+    return {"ok": True, "message": "密码修改成功，其他已登录设备已下线"}
 
 
 @app.post("/api/auth/logout")
 def logout(response: Response):
     response.delete_cookie(key=SESSION_COOKIE, path="/")
     return {"ok": True}
+
+
+def _cleanup_upload_file(rel_url: str) -> None:
+    clean = (rel_url or "").strip()
+    if not clean.startswith("uploads/") or ".." in clean:
+        return
+    fname = clean.split("/", 1)[1]
+    target = (UPLOADS_DIR / fname).resolve()
+    try:
+        if target.parent == UPLOADS_DIR.resolve() and target.is_file():
+            target.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+@app.post("/api/me/delete")
+def delete_my_account(
+    body: DeleteAccountBody,
+    response: Response,
+    user=Depends(require_user),
+    conn=Depends(get_db),
+):
+    if not verify_password(body.password, user["password_hash"]):
+        raise ApiError(400, "INVALID_PASSWORD", "密码不正确，无法注销账号")
+    active_orders = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM orders WHERE (buyer_id = ? OR seller_id = ?) AND status = '待面交'",
+            (user["id"], user["id"]),
+        ).fetchone()[0]
+    )
+    if active_orders > 0:
+        raise ApiError(409, "ACTIVE_ORDERS", "您还有进行中的「待面交」交易，请先完成或取消后再注销")
+
+    img_paths: list[str] = []
+    if user["avatar_url"]:
+        img_paths.append(user["avatar_url"])
+    for row in conn.execute("SELECT images_json FROM items WHERE seller_id = ?", (user["id"],)).fetchall():
+        try:
+            for img in json.loads(row["images_json"] or "[]"):
+                img_paths.append(str(img))
+        except Exception:
+            pass
+
+    conn.execute("DELETE FROM items WHERE seller_id = ?", (user["id"],))
+    conn.execute("DELETE FROM thread_messages WHERE sender_id = ?", (user["id"],))
+    conn.execute(
+        "DELETE FROM email_codes WHERE user_id = ? OR email = ? OR email = ?",
+        (user["id"], user["email"], user["edu_email"] or ""),
+    )
+    conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+    conn.commit()
+
+    for p in img_paths:
+        _cleanup_upload_file(p)
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"ok": True, "message": "账号及个人发布数据已永久注销"}
 
 
 @app.patch("/api/me")
@@ -533,6 +706,7 @@ def update_me(body: UpdateMeBody, user=Depends(require_user), conn=Depends(get_d
     bio = body.bio.strip() if body.bio is not None else (user["bio"] or "")
     if len(bio) > 80:
         raise ApiError(400, "INVALID_BIO", "个人简介不能超过 80 个字符")
+    _assert_clean_content(name, bio)
     avatar_url = user["avatar_url"] or ""
     if body.avatarUrl is not None:
         cleaned_av = body.avatarUrl.strip()
@@ -765,6 +939,7 @@ def _validate_item_payload(body: CreateItemBody | UpdateItemBody) -> tuple[str, 
     desc = body.description.strip()
     if not title or not desc:
         raise ApiError(400, "INVALID_FORM", "请把商品标题和描述填写完整")
+    _assert_clean_content(title, desc)
     return title, desc, condition, trade
 
 
@@ -907,6 +1082,7 @@ def add_item_comment(item_id: str, body: CreateCommentBody, user=Depends(require
     text = body.text.strip()
     if not text:
         raise ApiError(400, "EMPTY_COMMENT", "留言内容不能为空")
+    _assert_clean_content(text)
     if _is_blocked_pair(conn, user["id"], item["seller_id"]):
         raise ApiError(403, "USER_BLOCKED", "当前无法在该商品下留言")
 
@@ -1190,7 +1366,13 @@ def _ensure_inquiry_thread(conn, buyer_id: str, item_row, msg_text: str):
 
 
 @app.post("/api/threads/inquiry")
-def start_inquiry(body: InquiryBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
+def start_inquiry(
+    body: InquiryBody,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(require_edu_verified),
+    conn=Depends(get_db),
+):
     item = conn.execute("SELECT * FROM items WHERE id = ?", (body.itemId,)).fetchone()
     if not item:
         raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
@@ -1200,13 +1382,37 @@ def start_inquiry(body: InquiryBody, user=Depends(require_edu_verified), conn=De
         raise ApiError(403, "USER_BLOCKED", "当前无法与该用户发起对话")
 
     msg_text = (body.text or "").strip() or f"你好，我对「{item['title']}」感兴趣，请问还在吗？"
+    _assert_clean_content(msg_text)
     tid = _ensure_inquiry_thread(conn, user["id"], item, msg_text)
     row = conn.execute("SELECT * FROM threads WHERE id = ?", (tid,)).fetchone()
+    seller = conn.execute("SELECT * FROM users WHERE id = ?", (item["seller_id"],)).fetchone()
+    base = _base_url(request)
+    _queue_user_email(
+        background_tasks,
+        seller,
+        subject=f"【理淘 Litao】{user['name']} 咨询了你的闲置商品",
+        heading=f"同学「{user['name']}」向你发起商品咨询",
+        lines=[
+            f"咨询商品：{item['title']}（¥{item['price']}）",
+            f"对方留言：{msg_text}",
+            f"咨询校区：{user['campus']}",
+        ],
+        cta_label="打开会话回复",
+        cta_url=f"{base}/chat.html?tid={tid}" if base else "",
+        cooldown_key=f"chat:{tid}:{item['seller_id']}",
+    )
     return {"ok": True, "thread": _serialize_thread_row(conn, row, user["id"])}
 
 
 @app.post("/api/threads/{thread_id}/messages")
-def send_chat_message(thread_id: str, body: ChatSendBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
+def send_chat_message(
+    thread_id: str,
+    body: ChatSendBody,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(require_edu_verified),
+    conn=Depends(get_db),
+):
     row = conn.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
     if not row or (row["buyer_id"] != user["id"] and row["seller_id"] != user["id"]):
         raise ApiError(404, "THREAD_NOT_FOUND", "会话不存在")
@@ -1222,6 +1428,7 @@ def send_chat_message(thread_id: str, body: ChatSendBody, user=Depends(require_e
         raise ApiError(400, "INVALID_IMAGE", "无效的聊天图片路径")
     if not text and not img_url:
         raise ApiError(400, "EMPTY_MESSAGE", "消息内容不能为空")
+    _assert_clean_content(text)
 
     now = int(time.time())
     conn.execute(
@@ -1251,6 +1458,23 @@ def send_chat_message(thread_id: str, body: ChatSendBody, user=Depends(require_e
         (last_text, unread_buyer, unread_seller, last_ts, thread_id),
     )
     conn.commit()
+
+    if partner and not partner["is_seed"]:
+        base = _base_url(request)
+        _queue_user_email(
+            background_tasks,
+            partner,
+            subject=f"【理淘 Litao】收到 {user['name']} 的新消息",
+            heading=f"来自「{user['name']}」的校内私信提醒",
+            lines=[
+                f"消息内容：{text if text else '[对方发送了一张图片]'}",
+                f"发送时间：刚刚（15 分钟内同一会话不重复发信）",
+            ],
+            cta_label="回复 TA 的消息",
+            cta_url=f"{base}/chat.html?tid={thread_id}" if base else "",
+            cooldown_key=f"chat:{thread_id}:{partner_id}",
+        )
+
     msgs = conn.execute(
         "SELECT * FROM thread_messages WHERE thread_id = ? ORDER BY id ASC", (thread_id,)
     ).fetchall()
@@ -1312,7 +1536,13 @@ def list_orders(user=Depends(require_user), conn=Depends(get_db)):
 
 
 @app.post("/api/orders")
-def create_order(body: CreateOrderBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
+def create_order(
+    body: CreateOrderBody,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(require_edu_verified),
+    conn=Depends(get_db),
+):
     item = conn.execute(
         """
         SELECT i.*, u.campus AS seller_campus, u.name AS seller_name
@@ -1331,6 +1561,7 @@ def create_order(body: CreateOrderBody, user=Depends(require_edu_verified), conn
 
     campus = body.campus if (body.campus in CAMPUSES) else item["seller_campus"]
     note = (body.meetupNote or "").strip()[:120] or f"校内当面验货交接（{campus}）"
+    _assert_clean_content(note)
     oid = "o_" + uuid.uuid4().hex[:10]
     now = int(time.time())
 
@@ -1344,17 +1575,43 @@ def create_order(body: CreateOrderBody, user=Depends(require_edu_verified), conn
     conn.execute("UPDATE items SET status = '已预订' WHERE id = ?", (item["id"],))
     conn.commit()
     _ensure_inquiry_thread(conn, user["id"], item, f"我已发起交易预约（{campus}）：{note}")
+
+    seller_row = conn.execute("SELECT * FROM users WHERE id = ?", (item["seller_id"],)).fetchone()
+    base = _base_url(request)
+    _queue_user_email(
+        background_tasks,
+        seller_row,
+        subject=f"【理淘 Litao】有人预约购买你的「{item['title']}」",
+        heading="收到新的校内面交预约订单",
+        lines=[
+            f"商品名称：{item['title']}",
+            f"预约价格：¥{item['price']}",
+            f"买家同学：{user['name']}（{campus}）",
+            f"面交备注：{note}",
+        ],
+        cta_label="打开订单管理",
+        cta_url=f"{base}/orders.html" if base else "",
+    )
     return {"ok": True, "orderId": oid}
 
 
 @app.patch("/api/orders/{order_id}")
-def update_order(order_id: str, body: UpdateOrderBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
+def update_order(
+    order_id: str,
+    body: UpdateOrderBody,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(require_edu_verified),
+    conn=Depends(get_db),
+):
     order = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
     if not order or (order["buyer_id"] != user["id"] and order["seller_id"] != user["id"]):
         raise ApiError(404, "ORDER_NOT_FOUND", "交易单不存在")
     if order["status"] != "待面交":
         raise ApiError(400, "ORDER_CLOSED", "该交易单已结束")
 
+    item_row = conn.execute("SELECT title, price FROM items WHERE id = ?", (order["item_id"],)).fetchone()
+    item_title = item_row["title"] if item_row else order["item_id"]
     now = int(time.time())
     if body.action == "complete":
         if order["buyer_id"] != user["id"]:
@@ -1369,6 +1626,38 @@ def update_order(order_id: str, body: UpdateOrderBody, user=Depends(require_edu_
     else:
         raise ApiError(400, "INVALID_ACTION", "不支持的操作")
     conn.commit()
+
+    partner_id = order["seller_id"] if order["buyer_id"] == user["id"] else order["buyer_id"]
+    partner_row = conn.execute("SELECT * FROM users WHERE id = ?", (partner_id,)).fetchone()
+    base = _base_url(request)
+    if new_status == "已完成":
+        _queue_user_email(
+            background_tasks,
+            partner_row,
+            subject=f"【理淘 Litao】「{item_title}」买家已确认成交",
+            heading="交易已完成，欢迎互相评价",
+            lines=[
+                f"商品名称：{item_title}",
+                f"确认买家：{user['name']}",
+                "交易单状态已更新为「已完成」，快去给对方写一条评价吧。",
+            ],
+            cta_label="前往互评",
+            cta_url=f"{base}/orders.html" if base else "",
+        )
+    else:
+        _queue_user_email(
+            background_tasks,
+            partner_row,
+            subject=f"【理淘 Litao】「{item_title}」面交预约已取消",
+            heading="对方已取消本次交易预约",
+            lines=[
+                f"商品名称：{item_title}",
+                f"操作同学：{user['name']}",
+                "商品已自动恢复为「在售」状态。",
+            ],
+            cta_label="查看我的交易",
+            cta_url=f"{base}/orders.html" if base else "",
+        )
     return {"ok": True, "status": new_status}
 
 
@@ -1387,6 +1676,8 @@ def create_review(order_id: str, body: CreateReviewBody, user=Depends(require_ed
     if exists:
         raise ApiError(409, "ALREADY_REVIEWED", "您已评价过这笔交易")
 
+    comment = (body.comment or "").strip()
+    _assert_clean_content(comment)
     reviewee_id = order["seller_id"] if order["buyer_id"] == user["id"] else order["buyer_id"]
     rid = "rv_" + uuid.uuid4().hex[:10]
     now = int(time.time())
@@ -1395,7 +1686,7 @@ def create_review(order_id: str, body: CreateReviewBody, user=Depends(require_ed
         INSERT INTO reviews (id, order_id, reviewer_id, reviewee_id, rating, comment, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (rid, order_id, user["id"], reviewee_id, body.rating, (body.comment or "").strip(), now),
+        (rid, order_id, user["id"], reviewee_id, body.rating, comment, now),
     )
     conn.commit()
     return {"ok": True, "reviewId": rid}
@@ -1481,6 +1772,230 @@ def toggle_block(target_id: str, user=Depends(require_user), conn=Depends(get_db
     return {"ok": True, "blocked": blocked}
 
 
+# ---------- Admin Governance ----------
+
+@app.get("/api/admin/overview")
+def admin_overview(_admin=Depends(require_admin), conn=Depends(get_db)):
+    seed_ids = [row[0] for row in SEED_ITEMS]
+    placeholders = ",".join("?" for _ in seed_ids)
+    return {
+        "userCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0").fetchone()[0]),
+        "eduVerifiedCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0 AND edu_verified = 1").fetchone()[0]),
+        "bannedCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0 AND is_banned = 1").fetchone()[0]),
+        "activeItemCount": int(conn.execute("SELECT COUNT(*) FROM items WHERE status = '在售'").fetchone()[0]),
+        "pendingReportCount": int(conn.execute("SELECT COUNT(*) FROM reports WHERE status = '待处理'").fetchone()[0]),
+        "completedOrderCount": int(conn.execute("SELECT COUNT(*) FROM orders WHERE status = '已完成'").fetchone()[0]),
+        "seedItemCount": int(conn.execute(f"SELECT COUNT(*) FROM items WHERE id IN ({placeholders})", seed_ids).fetchone()[0]),
+    }
+
+
+@app.get("/api/admin/reports")
+def admin_list_reports(status: str = "待处理", _admin=Depends(require_admin), conn=Depends(get_db)):
+    where = ""
+    params: list = []
+    if status and status != "全部":
+        where = "WHERE r.status = ?"
+        params.append(status)
+    rows = conn.execute(
+        f"""
+        SELECT r.*, rep.name AS reporter_name, rep.email AS reporter_email
+        FROM reports r
+        LEFT JOIN users rep ON rep.id = r.reporter_id
+        {where}
+        ORDER BY r.created_at DESC
+        LIMIT 100
+        """,
+        params,
+    ).fetchall()
+
+    out = []
+    for r in rows:
+        target_label = r["target_id"]
+        target_status = ""
+        target_owner_id = ""
+        if r["target_type"] == "item":
+            it = conn.execute("SELECT title, status, seller_id FROM items WHERE id = ?", (r["target_id"],)).fetchone()
+            if it:
+                target_label = it["title"]
+                target_status = it["status"]
+                target_owner_id = it["seller_id"]
+            else:
+                target_status = "已删除"
+        else:
+            u = conn.execute("SELECT name, is_banned FROM users WHERE id = ?", (r["target_id"],)).fetchone()
+            if u:
+                target_label = u["name"]
+                target_status = "已封禁" if u["is_banned"] else "正常"
+                target_owner_id = r["target_id"]
+            else:
+                target_status = "已注销"
+        out.append(
+            {
+                "id": r["id"],
+                "targetType": r["target_type"],
+                "targetId": r["target_id"],
+                "targetLabel": target_label,
+                "targetStatus": target_status,
+                "targetOwnerId": target_owner_id,
+                "reason": r["reason"],
+                "detail": r["detail"],
+                "status": r["status"],
+                "reporterName": r["reporter_name"] or "匿名",
+                "handledNote": r["handled_note"] or "",
+                "time": _format_ts(int(r["created_at"])),
+            }
+        )
+    return {"reports": out}
+
+
+@app.post("/api/admin/reports/{report_id}/handle")
+def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depends(require_admin), conn=Depends(get_db)):
+    rep = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+    if not rep:
+        raise ApiError(404, "REPORT_NOT_FOUND", "举报记录不存在")
+
+    now = int(time.time())
+    note = body.note.strip()
+    if body.action == "dismiss":
+        new_status = "已驳回"
+    elif body.action == "takedown_item":
+        if rep["target_type"] != "item":
+            raise ApiError(400, "INVALID_ACTION", "该举报对象不是商品")
+        conn.execute("UPDATE items SET status = '已下架' WHERE id = ?", (rep["target_id"],))
+        new_status = "已下架商品"
+    elif body.action == "ban_user":
+        target_uid = rep["target_id"]
+        if rep["target_type"] == "item":
+            it = conn.execute("SELECT seller_id FROM items WHERE id = ?", (rep["target_id"],)).fetchone()
+            target_uid = it["seller_id"] if it else ""
+        if not target_uid or target_uid == admin["id"]:
+            raise ApiError(400, "INVALID_TARGET", "无法封禁该账号")
+        target_u = conn.execute("SELECT * FROM users WHERE id = ?", (target_uid,)).fetchone()
+        if not target_u or _is_admin(target_u):
+            raise ApiError(400, "INVALID_TARGET", "不能封禁不存在的账号或管理员账号")
+        ban_msg = note or f"举报核实违规：{rep['reason']}"
+        conn.execute(
+            "UPDATE users SET is_banned = 1, ban_reason = ?, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?",
+            (ban_msg, target_uid),
+        )
+        conn.execute("UPDATE items SET status = '已下架' WHERE seller_id = ? AND status = '在售'", (target_uid,))
+        new_status = "已封禁用户"
+    else:
+        raise ApiError(400, "INVALID_ACTION", "不支持的处理动作")
+
+    conn.execute(
+        "UPDATE reports SET status = ?, handled_by = ?, handled_note = ?, handled_at = ? WHERE id = ?",
+        (new_status, admin["id"], note, now, report_id),
+    )
+    conn.commit()
+    return {"ok": True, "status": new_status}
+
+
+@app.get("/api/admin/users")
+def admin_list_users(q: str = "", _admin=Depends(require_admin), conn=Depends(get_db)):
+    where = "WHERE is_seed = 0"
+    params: list = []
+    kw = (q or "").strip().lower()
+    if kw:
+        like = f"%{kw}%"
+        where += " AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(COALESCE(edu_email, '')) LIKE ?)"
+        params.extend([like, like, like])
+    rows = conn.execute(
+        f"SELECT * FROM users {where} ORDER BY created_at DESC LIMIT 80",
+        params,
+    ).fetchall()
+    return {
+        "users": [
+            {
+                "id": u["id"],
+                "name": u["name"],
+                "emailMasked": mask_email(u["email"]),
+                "eduEmailMasked": mask_email(u["edu_email"]) if u["edu_email"] else None,
+                "eduVerified": bool(u["edu_verified"]),
+                "campus": u["campus"],
+                "isBanned": bool(u["is_banned"]),
+                "banReason": u["ban_reason"] or "",
+                "isAdmin": _is_admin(u),
+                "time": _format_ts(int(u["created_at"])),
+            }
+            for u in rows
+        ]
+    }
+
+
+@app.post("/api/admin/users/{user_id}/ban")
+def admin_ban_user(user_id: str, body: AdminBanBody, admin=Depends(require_admin), conn=Depends(get_db)):
+    if user_id == admin["id"]:
+        raise ApiError(400, "SELF_ACTION", "不能对自己执行封禁操作")
+    target = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0", (user_id,)).fetchone()
+    if not target:
+        raise ApiError(404, "USER_NOT_FOUND", "用户不存在")
+    if _is_admin(target):
+        raise ApiError(400, "ADMIN_PROTECTED", "不能封禁其他管理员账号")
+
+    if body.banned:
+        reason = body.reason.strip() or "违反校园二手交易规范"
+        conn.execute(
+            "UPDATE users SET is_banned = 1, ban_reason = ?, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?",
+            (reason, user_id),
+        )
+        conn.execute("UPDATE items SET status = '已下架' WHERE seller_id = ? AND status = '在售'", (user_id,))
+    else:
+        conn.execute("UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?", (user_id,))
+    conn.commit()
+    return {"ok": True, "banned": bool(body.banned)}
+
+
+@app.get("/api/admin/items")
+def admin_list_items(q: str = "", status: str = "", _admin=Depends(require_admin), conn=Depends(get_db)):
+    where = ["1=1"]
+    params: list = []
+    if status and status != "全部":
+        where.append("i.status = ?")
+        params.append(status)
+    kw = (q or "").strip().lower()
+    if kw:
+        like = f"%{kw}%"
+        where.append("(LOWER(i.title) LIKE ? OR LOWER(u.name) LIKE ?)")
+        params.extend([like, like])
+    rows = conn.execute(
+        f"{ITEM_SELECT_SQL} WHERE {' AND '.join(where)} ORDER BY i.created_ts DESC LIMIT 80",
+        params,
+    ).fetchall()
+    return {"items": [_serialize_item(r, _admin["id"]) for r in rows]}
+
+
+@app.post("/api/admin/items/{item_id}/takedown")
+def admin_takedown_item(item_id: str, body: AdminItemTakedownBody, _admin=Depends(require_admin), conn=Depends(get_db)):
+    if body.status not in {"在售", "已下架"}:
+        raise ApiError(400, "INVALID_STATUS", "状态仅支持 在售 / 已下架")
+    row = conn.execute("SELECT id FROM items WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    conn.execute("UPDATE items SET status = ? WHERE id = ?", (body.status, item_id))
+    conn.commit()
+    return {"ok": True, "status": body.status}
+
+
+@app.post("/api/admin/purge-seed")
+def admin_purge_seed(_admin=Depends(require_admin), conn=Depends(get_db)):
+    seed_ids = [row[0] for row in SEED_ITEMS]
+    placeholders = ",".join("?" for _ in seed_ids)
+    cur = conn.execute(f"DELETE FROM items WHERE id IN ({placeholders})", seed_ids)
+    conn.commit()
+    return {"ok": True, "deletedCount": cur.rowcount}
+
+
+# ---------- App Release Version ----------
+
+@app.get("/api/app/version")
+def get_app_version(response: Response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    info = get_app_version_info()
+    apk_path = DOWNLOADS_DIR / "litao-njust.apk"
+    return {**info, "apkAvailable": apk_path.is_file()}
+
+
 # ---------- Demo Reset ----------
 
 @app.post("/api/dev/reset-seed")
@@ -1499,4 +2014,5 @@ def root_redirect():
 
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+app.mount("/downloads", StaticFiles(directory=str(DOWNLOADS_DIR)), name="downloads")
 app.mount("/", StaticFiles(directory=str(DESIGN_DIR), html=True), name="design")
