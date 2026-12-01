@@ -1689,19 +1689,19 @@
     var profRow = $('#set-profile-edit'), bioPrev = $('#set-bio-preview');
     var pwRow = $('#set-pw-row'), blocksRow = $('#set-blocks-row');
     var logoutWrap = $('#logout-wrap'), logoutBtn = $('#logout-btn');
-    var nativeRow = $('#native-server-row'), nativeUrlEl = $('#native-server-url');
-    var extraWrap = $('#extra-tools-wrap');
+    var resetBtn = $('#reset'), extraWrap = $('#extra-tools-wrap');
+    var aboutVer = $('#about-version');
 
-    var hasNative = false;
-    if (nativeRow && window.LitaoNative){
-      hasNative = true;
-      nativeRow.style.display = 'flex';
-      if (nativeUrlEl && window.LitaoNative.getServerUrl){
-        nativeUrlEl.textContent = window.LitaoNative.getServerUrl();
-      }
-      nativeRow.addEventListener('click', function(e){
-        e.preventDefault();
-        if (window.LitaoNative.openServerConfig) window.LitaoNative.openServerConfig();
+    if (aboutVer && window.LitaoNative && window.LitaoNative.openServerConfig){
+      var tapCount = 0, tapTimer = null;
+      aboutVer.addEventListener('click', function(){
+        tapCount++;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(function(){ tapCount = 0; }, 3000);
+        if (tapCount >= 5){
+          tapCount = 0;
+          window.LitaoNative.openServerConfig();
+        }
       });
     }
 
@@ -1734,7 +1734,7 @@
       if (logoutWrap) logoutWrap.style.display = logged ? 'block' : 'none';
       var showDev = !!(u.devEndpointsEnabled);
       if (resetBtn) resetBtn.style.display = showDev ? 'flex' : 'none';
-      if (extraWrap) extraWrap.style.display = (hasNative || showDev) ? 'block' : 'none';
+      if (extraWrap) extraWrap.style.display = showDev ? 'block' : 'none';
 
       if (campusCur) campusCur.textContent = u.campus;
       if (campusWrap){

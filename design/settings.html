@@ -69,8 +69,8 @@
   </div>
 </div>
 
-<div id="extra-tools-wrap">
-  <div class="sectitle" style="font-size:12px;color:var(--muted);padding:24px 20px 8px">连接与辅助</div>
+<div id="extra-tools-wrap" style="display:none">
+  <div class="sectitle" style="font-size:12px;color:var(--muted);padding:24px 20px 8px">调试辅助</div>
   <div class="listgroup">
     <a class="listrow" href="#" id="native-server-row" style="display:none"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span>
       <span class="tx"><b>后端服务器地址</b><small id="native-server-url">点击修改连接地址</small></span>
@@ -85,8 +85,10 @@
   <button type="button" class="btn btn-danger" id="logout-btn">退出当前账号</button>
 </div>
 
-<div class="about" style="margin:20px 16px;padding:16px;border-radius:16px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.7">
-  理淘（Litao）已接入本地 SQLite 数据库与邮箱验证码鉴权：普通邮箱可注册与浏览收藏，关联 @njust.edu.cn 教育邮箱后方可发布、聊天与交易。
+<div class="about" id="about-version" style="margin:20px 16px;padding:16px;border-radius:16px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.7;text-align:center;user-select:none">
+  <div style="font-weight:700;color:var(--ink);margin-bottom:4px">理淘 Litao · v1.1.1</div>
+  <div>南京理工大学校园二手闲置交易平台</div>
+  <div>支持常用邮箱注册，完成 @njust.edu.cn 校园认证后即可安心发布与校内面交。</div>
 </div>
 
 </body>
