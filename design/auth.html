@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-layout="grid">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app">
+<title>登录 / 注册 · 理淘</title>
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="shell.js"></script>
+<script src="app.js"></script>
+<style>
+.auth-hero{padding:var(--sp-5) var(--sp-5) var(--sp-3);text-align:center}
+.auth-hero .crest{width:58px;height:58px;margin:0 auto var(--sp-3);border-radius:50%;background:#fff;padding:5px;
+  box-shadow:var(--shadow-1), 0 0 0 1px rgba(122,40,138,.12)}
+.auth-hero .crest img{width:100%;height:100%;object-fit:contain}
+.auth-hero h2{font-family:var(--font-display);font-size:24px;color:var(--primary-deep)}
+.auth-hero p{font-size:var(--fs-12);color:var(--muted);margin-top:4px}
+.seg{display:flex;margin:0 var(--sp-5);padding:4px;background:var(--surface-2);border-radius:var(--radius-pill)}
+.seg button{flex:1;height:40px;border-radius:var(--radius-pill);font-size:var(--fs-14);font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--primary-deep);box-shadow:0 2px 8px rgba(90,32,108,.1)}
+.auth-rule{margin:var(--sp-3) var(--sp-5) 0;padding:10px 14px;border-radius:var(--radius-sm);
+  background:var(--primary-soft);color:var(--primary-deep);font-size:var(--fs-12);line-height:1.55}
+</style>
+</head>
+<body data-page="auth" data-tabbar="none">
+
+<div class="topnav">
+  <a class="iconbtn" href="home.html" aria-label="返回"><svg class="ti" viewBox="0 0 24 24"><use href="#i-back"/></svg></a>
+  <h1>理淘账号</h1>
+  <span class="spacer"></span>
+</div>
+
+<div class="auth-hero">
+  <div class="crest"><img src="assets/njust-logo.svg" alt="南京理工大学校徽"></div>
+  <h2>理淘 · Litao</h2>
+  <p>南京理工大学校园二手交易平台</p>
+</div>
+
+<div class="seg" role="tablist">
+  <button type="button" class="on" id="tab-login" role="tab" aria-selected="true">账号登录</button>
+  <button type="button" id="tab-reg" role="tab" aria-selected="false">邮箱注册</button>
+</div>
+
+<div class="auth-rule">
+  交易安全提示：支持任意常用邮箱注册；注册后须关联南理工教育邮箱（<b>@njust.edu.cn</b>）方可发布闲置、联系卖家与发起交易。
+</div>
+
+<form id="login-form" class="form" novalidate>
+  <div class="field">
+    <label class="lb" for="l-email">登录邮箱 <span class="req">*</span></label>
+    <input class="input" id="l-email" type="email" placeholder="请输入注册时使用的邮箱" autocomplete="email">
+  </div>
+  <div class="field">
+    <label class="lb" for="l-pw">登录密码 <span class="req">*</span></label>
+    <input class="input" id="l-pw" type="password" placeholder="请输入密码（至少 6 位）" autocomplete="current-password">
+  </div>
+  <button class="btn btn-primary" type="submit" id="l-submit">立即登录</button>
+  <div style="text-align:center;margin-top:14px">
+    <button type="button" id="to-reset" style="font-size:13px;color:var(--primary-deep);font-weight:600;padding:8px 12px">忘记密码？通过邮箱验证码找回</button>
+  </div>
+</form>
+
+<form id="reset-form" class="form" style="display:none" novalidate>
+  <div class="field">
+    <label class="lb" for="rp-email">注册邮箱 <span class="req">*</span></label>
+    <input class="input" id="rp-email" type="email" placeholder="请输入注册账号时使用的邮箱" autocomplete="email">
+  </div>
+  <div class="field">
+    <label class="lb" for="rp-code">邮箱验证码 <span class="req">*</span></label>
+    <div class="code-row">
+      <input class="input" id="rp-code" inputmode="numeric" maxlength="6" placeholder="6 位数字验证码">
+      <button type="button" class="btn btn-soft code-btn" id="rp-send">获取验证码</button>
+    </div>
+    <div class="dev-code-tip" id="rp-devtip" style="display:none"></div>
+  </div>
+  <div class="field">
+    <label class="lb" for="rp-pw">设置新密码 <span class="req">*</span></label>
+    <input class="input" id="rp-pw" type="password" minlength="6" maxlength="64" placeholder="至少 6 位新密码" autocomplete="new-password">
+  </div>
+  <button class="btn btn-primary" type="submit" id="rp-submit">确认重置密码</button>
+  <div style="text-align:center;margin-top:14px">
+    <button type="button" id="back-login" style="font-size:13px;color:var(--muted);padding:8px 12px">返回账号登录</button>
+  </div>
+</form>
+
+<form id="reg-form" class="form" style="display:none" novalidate>
+  <div class="field">
+    <label class="lb" for="r-email">常用邮箱 <span class="req">*</span></label>
+    <input class="input" id="r-email" type="email" placeholder="如 123456@qq.com 或 @njust.edu.cn" autocomplete="email">
+  </div>
+  <div class="field">
+    <label class="lb" for="r-code">邮箱验证码 <span class="req">*</span></label>
+    <div class="code-row">
+      <input class="input" id="r-code" inputmode="numeric" maxlength="6" placeholder="6 位数字验证码">
+      <button type="button" class="btn btn-soft code-btn" id="r-send">获取验证码</button>
+    </div>
+    <div class="dev-code-tip" id="r-devtip" style="display:none"></div>
+  </div>
+  <div class="field">
+    <label class="lb" for="r-name">校园昵称 <span class="req">*</span></label>
+    <input class="input" id="r-name" maxlength="20" placeholder="例如：张同学 / 电光院小李">
+  </div>
+  <div class="field">
+    <label class="lb" for="r-pw">设置密码 <span class="req">*</span></label>
+    <input class="input" id="r-pw" type="password" minlength="6" maxlength="64" placeholder="至少 6 位字符" autocomplete="new-password">
+  </div>
+  <div class="field">
+    <label class="lb">常驻校区</label>
+    <div class="pillgroup" id="r-campus">
+      <button type="button" class="pill on" data-v="南京校区">南京校区</button>
+      <button type="button" class="pill" data-v="江阴校区">江阴校区</button>
+      <button type="button" class="pill" data-v="盱眙基地">盱眙基地</button>
+    </div>
+  </div>
+  <button class="btn btn-primary" type="submit" id="r-submit">完成注册</button>
+</form>
+
+</body>
+</html>

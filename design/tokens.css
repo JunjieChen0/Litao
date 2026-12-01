@@ -1,25 +1,26 @@
-/* 青柠集 · 校园二手交易平台 Demo — 设计变量
-   风格：清新自然（浅绿白底 + 森林绿主色 + 麦黄点缀）
-   全套 8 屏共用；改这里，所有屏一起变。 */
+/* 理淘（Litao）· 南理工校园二手交易平台 Demo — 设计变量
+   风格：南理工紫金（淡紫白底 + 南理工紫主色 + 紫金暖金点缀）
+   全套 11 屏共用；改这里，所有屏一起变。 */
 :root{
   /* —— 颜色（按角色定义）—— */
-  --color-primary:#3C7A48;          /* 主色：关键操作 / 当前项（白字 ≥4.5:1）*/
+  --color-primary:#7A288A;          /* 主色：南理工紫（白字 ≥4.5:1）*/
   --primary:var(--color-primary);
   --btn-primary:var(--color-primary); /* 主按钮底色：跟随品牌滑块 */
-  --primary-deep:#275632;            /* 主色深一档：价格、强调文字 */
-  --primary-soft:#E3EFDB;            /* 主色浅底 */
-  --accent:#E0A24B;                  /* 麦黄：标签 / 徽章 */
-  --accent-deep:#8E5222;             /* 麦黄深一档：小字保证对比度 */
+  --primary-deep:#531861;            /* 主色深一档：价格、强调文字 */
+  --primary-soft:#F3E9F7;            /* 主色浅底 */
+  --accent:#D4A13E;                  /* 暖金：标签 / 徽章 */
+  --accent-gold:#E5B95C;             /* 亮金：边框高光 */
+  --accent-deep:#7B5212;             /* 暖金深一档：小字保证对比度 */
 
-  --bg:#F7FAF4;                      /* 页面底色 */
+  --bg:#F8F6FA;                      /* 页面底色 */
   --surface:#FFFFFF;                 /* 卡片 / 栏 */
-  --surface-2:#EDF3E8;               /* 分组底 / 浅标签 */
-  --surface-3:#F0F4EC;
-  --ink:#1E3326;                     /* 正文 */
-  --muted:#5B6E5C;                   /* 次要文字（对白底 ≥4.5:1）*/
-  --line:#E4ECE0;                    /* 描边 / 分割 */
+  --surface-2:#F1ECF5;               /* 分组底 / 浅标签 */
+  --surface-3:#F5F1F8;
+  --ink:#1F1726;                     /* 正文 */
+  --muted:#6B6076;                   /* 次要文字（对白底 ≥4.5:1）*/
+  --line:#EBE5F0;                    /* 描边 / 分割 */
   --on-primary:#FFFFFF;
-  --danger:#B4463A;
+  --danger:#C53D4D;
 
   /* —— 字体 —— */
   --font:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
@@ -40,8 +41,8 @@
   --radius-pill:999px;
 
   /* —— 阴影（最多两档）—— */
-  --shadow-1:0 4px 16px rgba(46,106,61,.07);
-  --shadow-2:0 10px 28px rgba(46,106,61,.14);
+  --shadow-1:0 4px 16px rgba(90,32,108,.07);
+  --shadow-2:0 10px 28px rgba(90,32,108,.14);
 
   /* —— 调节滑块默认值 —— */
   --density:1;                       /* 留白疏密 */
@@ -49,7 +50,5 @@
 }
 
 /* 商品排法：data-layout="list" 时改单列大卡 */
-html[data-layout="list"] .flow,
-html[data-layout="list"] .results{columns:var(--flow-columns);}
 html[data-layout="grid"]{--flow-columns:2;}
 html[data-layout="list"]{--flow-columns:1;}

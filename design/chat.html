@@ -4,22 +4,27 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="dsh-design" content="app">
-<title>聊天 · 青柠集</title>
+<title>聊天 · 理淘</title>
 <script src="icons.js"></script>
 <script src="data.js"></script>
 <script src="store.js"></script>
 <script src="shell.js"></script>
 <script src="app.js"></script>
 <style>
-.chatbody{padding:var(--sp-5) var(--sp-5) 16px;display:flex;flex-direction:column;gap:var(--sp-3);min-height:380px}
-.bubble{max-width:78%;padding:12px var(--sp-4);border-radius:var(--radius-md);font-size:var(--fs-14);line-height:1.55}
-.bubble.in{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
+.chatbody{padding:var(--sp-4) var(--sp-4) 16px;display:flex;flex-direction:column;gap:var(--sp-3);min-height:360px}
+.bubble{max-width:78%;padding:11px var(--sp-4);border-radius:var(--radius-md);font-size:var(--fs-14);line-height:1.55}
+.bubble.in{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px;box-shadow:var(--shadow-1)}
 .bubble.out{align-self:flex-end;background:var(--btn-primary);color:var(--on-primary);border-bottom-right-radius:4px}
 .chatbar{position:fixed;left:0;right:0;bottom:0;height:83px;padding:12px var(--sp-5) 34px;display:flex;
-  align-items:flex-start;gap:var(--sp-2);background:var(--surface);border-top:1px solid var(--line);z-index:30}
+  align-items:flex-start;gap:var(--sp-2);background:rgba(255,255,255,.92);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line);z-index:30}
 .chatbar input{flex:1;min-width:0;height:48px;border:1px solid var(--line);border-radius:var(--radius-pill);
   padding:0 var(--sp-4);outline:none;background:var(--bg)}
 .chatbar input:focus{border-color:var(--primary)}
+.chatbar .imgbtn{width:42px;height:48px;flex:0 0 42px;border-radius:50%;display:grid;place-items:center;
+  color:var(--primary-deep);position:relative;overflow:hidden}
+.chatbar .imgbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chatbar .imgbtn input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
 .chatbar .send{width:48px;height:48px;flex:0 0 48px;border-radius:50%;background:var(--btn-primary);
   display:grid;place-items:center}
 .chatbar .send svg{width:20px;height:20px;fill:none;stroke:var(--on-primary);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -31,13 +36,17 @@
 <div class="topnav">
   <a class="iconbtn" href="messages.html" aria-label="返回"><svg class="ti" viewBox="0 0 24 24"><use href="#i-back"/></svg></a>
   <h1 id="chatname">同学</h1>
-  <a class="iconbtn" href="detail.html" aria-label="商品"><svg class="ti" viewBox="0 0 24 24"><use href="#i-tag"/></svg></a>
+  <div class="topnav-acts">
+    <button type="button" class="iconbtn" id="chat-more" aria-label="更多操作" style="display:none"><svg class="ti" viewBox="0 0 24 24"><use href="#i-dots"/></svg></button>
+    <a class="iconbtn" id="chatitemlink" href="detail.html" aria-label="商品"><svg class="ti" viewBox="0 0 24 24"><use href="#i-tag"/></svg></a>
+  </div>
 </div>
 
-<div class="chatmeta" id="chatitem">关于商品</div>
+<div id="chatitemcard"></div>
 <div class="chatbody" id="chatlog"></div>
 
 <div class="chatbar">
+  <label class="imgbtn" aria-label="发送图片"><svg viewBox="0 0 24 24"><use href="#i-image"/></svg><input type="file" id="chat-img-input" accept="image/*"></label>
   <input id="chatinput" placeholder="说点什么…" autocomplete="off">
   <button class="send" id="chatsend" aria-label="发送"><svg viewBox="0 0 24 24"><use href="#i-send"/></svg></button>
 </div>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>连接服务器 · 理淘</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;background:#F8F6FA;color:#1F1726;
+    min-height:100vh;padding:24px 18px 32px;display:flex;flex-direction:column;justify-content:center}
+  .card{background:#fff;border:1px solid #EBE5F0;border-radius:20px;padding:22px 18px;
+    box-shadow:0 12px 32px rgba(90,32,108,.10)}
+  .hero{text-align:center;margin-bottom:18px}
+  .crest{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;background:#fff;padding:5px;
+    box-shadow:0 4px 14px rgba(122,40,138,.16),0 0 0 2px rgba(229,185,92,.45)}
+  .crest img{width:100%;height:100%;object-fit:contain;display:block}
+  h1{font-size:20px;color:#531861;font-weight:700}
+  .sub{font-size:13px;color:#6B6076;margin-top:4px;line-height:1.5}
+  .errbox{display:none;margin-bottom:14px;padding:10px 12px;border-radius:12px;background:#FDF2F4;
+    border:1px solid rgba(197,61,77,.28);color:#A82B3B;font-size:12px;line-height:1.55}
+  label{display:block;font-size:13px;font-weight:600;color:#1F1726;margin-bottom:8px}
+  input{width:100%;height:48px;border:1px solid #DDD4E6;border-radius:12px;padding:0 14px;
+    font-size:15px;color:#1F1726;outline:none;background:#FAF8FC}
+  input:focus{border-color:#7A288A;box-shadow:0 0 0 3px #F3E9F7;background:#fff}
+  .presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .chip{border:1px solid #EBE5F0;background:#F3E9F7;color:#531861;border-radius:999px;
+    padding:7px 12px;font-size:12px;font-weight:600}
+  .chip:active{opacity:.8}
+  .status{margin-top:12px;font-size:12px;min-height:18px;color:#6B6076;line-height:1.5}
+  .status.ok{color:#2A714E;font-weight:600}
+  .status.bad{color:#C53D4D;font-weight:600}
+  .acts{display:flex;gap:10px;margin-top:16px}
+  .btn{flex:1;height:46px;border-radius:14px;font-size:15px;font-weight:600;border:none}
+  .btn-soft{background:#F3E9F7;color:#531861}
+  .btn-primary{background:linear-gradient(135deg,#8B349C,#5E1B6E);color:#fff}
+  .tip{margin-top:14px;padding:12px;border-radius:12px;background:#F1ECF5;font-size:12px;color:#6B6076;line-height:1.65}
+  .tip b{color:#531861}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="hero">
+    <div class="crest"><img src="njust-logo.svg" alt="南理工校徽"></div>
+    <h1>连接理淘后端服务</h1>
+    <p class="sub">手机与电脑处于同一 Wi-Fi 时填写电脑局域网地址，或填写公网部署域名</p>
+  </div>
+
+  <div class="errbox" id="errbox">
+    暂时无法连接到当前后端服务，请确认电脑已运行 <b>uvicorn server.main:app --host 0.0.0.0 --port 8765</b> 且手机与电脑在同一局域网。
+  </div>
+
+  <label for="url">后端服务地址</label>
+  <input id="url" type="url" placeholder="http://3.148.189.137" autocomplete="off">
+
+  <div class="presets">
+    <button type="button" class="chip" data-u="http://3.148.189.137">AWS 公网服务器 (3.148.189.137)</button>
+    <button type="button" class="chip" data-u="http://10.29.129.155:8765">本机 Wi-Fi (10.29.129.155)</button>
+    <button type="button" class="chip" data-u="http://10.0.2.2:8765">Android 模拟器 (10.0.2.2)</button>
+    <button type="button" class="chip" data-u="http://127.0.0.1:8765">USB 反向代理 (127.0.0.1)</button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div class="acts">
+    <button type="button" class="btn btn-soft" id="btn-test">测试连通性</button>
+    <button type="button" class="btn btn-primary" id="btn-save">保存并进入</button>
+  </div>
+
+  <div class="tip">
+    <b>说明：</b>该地址用于邮箱验证码注册、关联 <b>@njust.edu.cn</b> 教育邮箱及真实交易数据同步；后续可在「我的 → 设置 → 服务器地址」随时切换。
+  </div>
+</div>
+
+<script>
+(function(){
+  var inp = document.getElementById('url');
+  var st = document.getElementById('status');
+  var errbox = document.getElementById('errbox');
+  if (location.search.indexOf('err=1') >= 0) errbox.style.display = 'block';
+
+  if (window.LitaoNative && LitaoNative.getServerUrl){
+    inp.value = LitaoNative.getServerUrl();
+  } else {
+    inp.value = 'http://3.148.189.137';
+  }
+
+  document.querySelectorAll('.chip').forEach(function(c){
+    c.addEventListener('click', function(){
+      inp.value = c.getAttribute('data-u');
+      st.className = 'status';
+      st.textContent = '';
+    });
+  });
+
+  function cleanUrl(){
+    return (inp.value || '').trim().replace(/\/+$/, '');
+  }
+
+  function runTest(){
+    var u = cleanUrl();
+    if (!/^https?:\/\/.+/.test(u)){
+      st.className = 'status bad';
+      st.textContent = '请输入以 http:// 或 https:// 开头的有效地址';
+      return false;
+    }
+    st.className = 'status';
+    st.textContent = '正在检测 ' + u + '/api/health ...';
+    if (window.LitaoNative && LitaoNative.testServer){
+      var res = JSON.parse(LitaoNative.testServer(u));
+      if (res.ok){
+        st.className = 'status ok';
+        st.textContent = '连接成功！' + (res.detail || '');
+        return true;
+      } else {
+        st.className = 'status bad';
+        st.textContent = '连接失败：' + (res.detail || '请检查服务是否启动或防火墙端口 8765');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  document.getElementById('btn-test').addEventListener('click', runTest);
+  document.getElementById('btn-save').addEventListener('click', function(){
+    var u = cleanUrl();
+    if (!/^https?:\/\/.+/.test(u)){
+      st.className = 'status bad';
+      st.textContent = '请输入有效地址';
+      return;
+    }
+    if (window.LitaoNative && LitaoNative.setServerUrl){
+      LitaoNative.setServerUrl(u);
+    } else {
+      location.href = u + '/home.html';
+    }
+  });
+})();
+</script>
+</body>
+</html>

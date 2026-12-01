@@ -1,115 +1,116 @@
 # Litao
 
-**青柠集 · 校园二手交易平台（课程设计 Demo）**
+**理淘（Litao）· 南理工校园二手交易平台（全栈实装版）**
 
-面向本校学生的轻量二手交易原型，展示移动互联网平台的供需匹配、信息流与用户互动能力。
-按课程设计要求：**不做真实支付、物流、推荐算法、后台管理与真实用户体系**。
+面向南京理工大学在校学生的校园二手交易平台，完整实现**邮箱注册登录 → 强制关联 `@njust.edu.cn` 教育邮箱认证 → 浏览 / 筛选 / 搜索 / 收藏 → 实拍图发布 → 买卖沟通 → 校内面交交易闭环**。
 
 ---
 
-## 快速开始
+## 核心业务规则（服务端强制校验）
 
-零依赖、零构建、零后端。三种方式任选：
+1. **常用邮箱注册登录**（`auth.html`）：支持任意常用邮箱（QQ / 163 / Gmail 等）接收 6 位验证码完成注册登录（密码使用 `scrypt` 加盐哈希存储，`HttpOnly` 签名 Cookie 会话）。
+2. **必须关联南理工教育邮箱**（`verify-edu.html`）：使用非 `@njust.edu.cn` 邮箱注册的账号，仅可浏览、搜索、查看详情与收藏商品。
+3. **交易权限门禁**：未完成 `@njust.edu.cn` 教育邮箱验证的账号，前端引导认证且后端 API 强制拦截（返回 `403 EDU_EMAIL_REQUIRED`）：
+   - 禁止发布闲置与上传图片（`POST /api/items`、`POST /api/upload`）
+   - 禁止联系卖家与发送聊天消息（`POST /api/threads/inquiry`、`POST /api/threads/{id}/messages`）
+   - 禁止发起面交预约与确认成交（`POST /api/orders`、`PATCH /api/orders/{id}`）
+4. **真实验证码发信 + 本地开发兜底**：配置 `.env` 后通过 SMTP 向真实 `@njust.edu.cn` 发送验证码邮件；未配置 SMTP 时自动在服务端终端与界面提示开发验证码，离线/内网答辩也能完整走通全流程。
 
-1. **直接用设计工作台**（推荐）：右侧「设计工作台」已打开 `design/home.html`，11 屏并排显示，可点选、可演示、可拖调节滑块。
-2. **本地双击**：打开 `design/home.html` 即可（Chrome / Edge）。页面会把自己装在 390×844 的手机画幅里，按手机窗口看效果最佳。
-3. **起个静态服务**（可选，便于手机扫码看）：
+---
+
+## 快速启动
+
+### 方式一：Web 端启动（本地 + 局域网）
+1. **确认 Python 依赖**（需 Python 3.10+）：
    ```bash
-   cd design && python -m http.server 8080
-   # 浏览器打开 http://localhost:8080/home.html
+   pip install -r requirements.txt
    ```
+2. **开启真实邮箱验证码**（30 秒配置，保存 `.env` 即生效、无需重启服务）：
+   打开项目根目录 `.env`（或复制 `.env.example` 为 `.env`），填入你自己的 QQ / 163 邮箱和 **SMTP 授权码**（测试命令：`python server/test_smtp.py 收件人@njust.edu.cn`）。未填写时自动切换为本地演示模式，界面会直接显示 6 位验证码。
+3. **启动后端服务**（绑定 `0.0.0.0:8765` 后，本机与同 Wi-Fi 手机均可访问）：
+   ```bash
+   python -m uvicorn server.main:app --host 0.0.0.0 --port 8765
+   ```
+   - 浏览器打开：`http://localhost:8765/home.html`
+   - 后端接口文档（Swagger）：`http://localhost:8765/docs`
 
-> 数据全部保存在浏览器 `localStorage`。想恢复初始状态：进「我的 → 设置 → 重置演示数据」。
+### 方式二：Android 原生 APK（`dist/litao-njust.apk`）
+- 已配置完整 Android 工程（`android/`）与南理工校徽紫金桌面图标，支持真机状态栏、系统相册上传实拍、物理返回键与后端地址配置。
+- 直接安装打包好的 `dist/litao-njust.apk` 到安卓手机（确保手机与电脑在同一 Wi-Fi，且电脑已按上方命令启动 `0.0.0.0:8765`；也可在 App 内「我的 → 设置 → 后端服务器地址」随时修改地址）。
+- 重新编译 APK：
+  ```powershell
+  cd android
+  .\gradlew.bat assembleDebug
+  ```
 
----
+> 数据库自动生成于 `server/data/litao.db`（SQLite），用户上传的实拍图保存于 `server/uploads/`，均已加入 `.gitignore`。
 
-## 页面清单（11 屏）
-
-| 文件 | 页面 | 对应课程设计文档 | 优先级 |
-|---|---|---|---|
-| `home.html` | 首页信息流 | 首页（搜索框 / 分类入口 / 两列商品流 / 下拉刷新 / 上拉加载） | 高 |
-| `category.html` | 分类筛选 | 分类页（分类 + 排序 + 价格筛选） | 中 |
-| `detail.html` | 商品详情 | 商品详情（轮播 / 价格 / 成色 / 描述 / 卖家 / 收藏 / 联系） | 高 |
-| `publish.html` | 发布闲置 | 发布页（图片 / 标题 / 价格 / 分类 / 描述 / 成色 / 交易方式） | 高 |
-| `search.html` | 搜索结果 | 搜索结果（关键词 / 历史 / 热搜 / 空状态） | 中 |
-| `messages.html` | 消息列表 | 消息列表（模拟会话） | 中 |
-| `profile.html` | 我的 | 我的（个人信息 / 我的发布 / 收藏 / 消息 / 设置） | 高 |
-| `my-posts.html` | 我的发布 | 我的发布（上架 / 下架 / 删除） | 中 |
-| `favorites.html` | 我的收藏 | 加分项 | 可选 |
-| `chat.html` | 模拟聊天 | 加分项 | 可选 |
-| `settings.html` | 设置 | 加分项（含重置演示数据） | 可选 |
-
-首屏 3 个方向稿（A 大图海报式 / B 分类优先双列 / C 杂志编辑式）留在 `design/drafts/`，**定稿为 B**。
-
----
-
-## 演示脚本（答辩建议 3 分钟）
-
-按这个顺序点，能完整覆盖「供需匹配 → 信息流 → 用户互动」：
-
-1. **首页**（`home.html`）：看顶部搜索、8 宫格分类、双列商品流；拖到最底看上拉加载的「没有更多了」；点「下拉刷新」看反馈。
-2. **分类筛选**（点分类宫格或「更多筛选」）：切「价格从低到高」「50 元以内」，讲分类与价格筛选如何缩小匹配范围。
-3. **搜索**（顶部搜索框）：输入「台灯」→ 命中列表；输入不存在的词 → 看空状态；讲关键词匹配与搜索历史。
-4. **商品详情**（点任一商品卡）：看图片、价格、成色、描述、卖家校区、交易方式；点「收藏」→ 讲用户偏好沉淀。
-5. **联系卖家**（详情页底部主按钮）：自动生成一条咨询并跳到消息列表 → 进模拟聊天 → 发一条消息。讲信息流如何支撑交易沟通（Demo 无真实支付）。
-6. **发布**（底部中间「+」）：选图片、填标题/价格/描述、选分类成色 → 「确认发布」→ 跳详情。讲供给侧如何进入平台。
-7. **我的发布**（我的 → 我的发布）：把刚发布的商品「下架」→ 回首页看它从信息流消失；再「上架」。讲商品状态管理。
-8. **我的 → 设置 → 重置演示数据**：一键恢复初始状态，方便反复演示。
+### 方式三：AWS EC2 公网部署 + QQ / 163 邮箱发信（推荐手机流量随时访问）
+1. **AWS 安全组放行**：在 EC2 控制台 → 安全组（Security Group）→ 入站规则，放行 **TCP 8765**（或配 `deploy/nginx-litao.conf` 放行 `80/443`）。
+2. **上传并一键安装**（支持 Ubuntu / Amazon Linux）：
+   ```bash
+   # 本地已打包好 dist/litao-server-bundle.zip，上传到服务器后：
+   mkdir -p ~/litao && unzip -o litao-server-bundle.zip -d ~/litao
+   cd ~/litao && bash deploy/setup_aws.sh
+   ```
+3. **填入 QQ / 163 邮箱授权码**（热读取，无需重启服务）：
+   ```bash
+   nano ~/litao/.env
+   # 测试真实收信（支持 @njust.edu.cn）：
+   ~/litao/.venv/bin/python ~/litao/server/test_smtp.py 你的邮箱@njust.edu.cn
+   ```
+4. **App 连接公网后端**：打开手机安装的 `dist/litao-njust.apk`，在服务器配置页输入 `http://<你的AWS公网IP>:8765` 即可 4G/5G 随时使用。
 
 ---
 
-## 数据方案
+## 页面清单（14 屏）
 
-严格对齐课程设计文档第 6 节的简易数据模型：
-
-```json
-{
-  "id": "001",
-  "title": "高等数学 第七版 上下册 + 课后答案",
-  "price": 25,
-  "category": "教材",
-  "condition": "九成新",
-  "description": "几乎没怎么翻过，笔记只在第一章写了几行……",
-  "images": ["url1", "url2"],
-  "seller": { "id": "u001", "name": "张同学", "campus": "主校区" },
-  "status": "在售",
-  "createTime": "2026-11-11"
-}
-```
-
-- `design/data.js` — 15 条真实感种子商品、分类、热搜词、模拟会话
-- `design/store.js` — localStorage 封装：发布 / 收藏 / 上架下架 / 删除 / 搜索历史 / 会话生成 / 筛选排序
-- 图片用**本地 SVG 插画占位**，不引用外网图片，离线也好看
-- 种子数据带版本号，改 `data.js` 后自动覆盖旧缓存
+| 文件 | 页面 | 说明 |
+|---|---|---|
+| `home.html` | 首页 | 南理工校徽头图 / 未认证提醒条 / 8 宫格双色分类 / 双列等高 Grid 流 |
+| `category.html` | 分类筛选 | 分类 + 排序 + 价格筛选（支持 URL 参数直达） |
+| `search.html` | 搜索结果 | SQLite 模糊检索 / 本地搜索历史 / 热搜 |
+| `detail.html` | 商品详情 | 多图轮播 + 缩略图条 / 南理工认证徽标 / 收藏 / 联系卖家 / 发起交易 |
+| `publish.html` | 发布闲置 | 需教育邮箱认证；支持本地实拍压缩上传落盘 + 快捷实拍图库多选 |
+| `messages.html` | 消息列表 | 咨询会话 / 右侧商品缩略图 / 理淘小助手校徽头像 / 未读角标 |
+| `chat.html` | 聊天对话 | 置顶商品上下文卡 / SQLite 持久化记录 / 预设卖家智能回复 |
+| `profile.html` | 我的 | 南理工紫金校园卡（未登录 / 未认证 / 已认证三态）/ 交易入口 |
+| `orders.html` | 我的交易 | 预约面交订单列表 / 确认成交 / 取消交易状态流转 |
+| `my-posts.html` | 我的发布 | 上架 / 下架 / 删除管理 |
+| `favorites.html` | 我的收藏 | 收藏列表与快捷取消收藏 |
+| `settings.html` | 设置 | 登录账号与教育邮箱状态 / 南理工三校区切换 / 通知开关 / 恢复示例商品 / 退出登录 |
+| `auth.html` | 登录与注册 | 账号登录 / 常用邮箱验证码注册 |
+| `verify-edu.html` | 教育邮箱认证 | `@njust.edu.cn` 格式强校验 + 唯一绑定 + 验证码认证 |
 
 ---
 
 ## 目录结构
 
 ```
-design/
-├── home.html … settings.html   # 11 屏，一屏一个文件
-├── tokens.css                  # 设计变量（颜色/字号/间距/圆角/阴影）
-├── app.css                     # 共用组件（状态栏/Tab/卡片/按钮/表单/空状态）
-├── icons.svg / icons.js        # 一套线性图标（外链被 file:// 拦，故解析期注入）
-├── data.js / store.js          # 静态数据 + 本地存储
-├── shell.js / app.js           # 页面骨架 + 各屏渲染与交互
-├── tweaks.json                 # 4 个调节滑块（留白/圆角/主色/商品排法）
-└── drafts/                     # 首页 3 个方向稿存档
+Litao/
+├── server/
+│   ├── main.py          # FastAPI 路由、接口权限门禁与静态托管
+│   ├── db.py            # SQLite 表结构初始化与 13 条南理工示例数据播种
+│   ├── auth.py          # scrypt 密码哈希、HMAC 会话 Cookie、验证码生成与试错限制
+│   ├── mailer.py        # SMTP 邮件发送（含未配置时开发模式终端输出兜底）
+│   ├── test_smtp.py     # 单命令测试真实 SMTP 发信工具
+│   └── config.py        # .env 热加载与目录/密钥管理
+├── deploy/
+│   ├── setup_aws.sh     # AWS EC2（Ubuntu / Amazon Linux）一键部署与 systemd 脚本
+│   ├── nginx-litao.conf # 可选 Nginx 反向代理模板
+│   └── pack_for_aws.ps1 # 打包服务端纯净部署包脚本
+├── android/             # 原生 Android WebView 工程（edu.njust.litao）
+├── design/
+│   ├── home.html … verify-edu.html   # 14 屏 H5 原型页面
+│   ├── assets/njust-logo.svg         # 南京理工大学官方矢量校徽
+│   ├── assets/items/*.jpg            # 示例商品实拍图
+│   ├── tokens.css / app.css          # 南理工紫金设计系统与桌面居中手机壳
+│   ├── store.js / shell.js / app.js  # REST API 封装、5 Tab 骨架与页面交互
+│   └── icons.svg / icons.js          # 线性图标与双色分类图标
+├── dist/
+│   ├── litao-njust.apk               # 编译好的 Android 安装包
+│   └── litao-server-bundle.zip       # 用于上传 AWS EC2 的后端部署包
+├── .env.example
+├── requirements.txt
+└── README.md
 ```
-
----
-
-## 设计说明
-
-- **风格**：清新自然 —— 浅绿白底 + 森林绿主色 + 麦黄点缀；中性色带绿调，不用纯灰。
-- **画幅**：`app` 390×844（顶部 54px 状态栏、底部 83px 标签栏 + 34px 横条），已按 375×667 / 390×844 / 430×932 三种尺寸实测兼容。
-- **排版**：中文 iOS 字体栈，字号阶梯 12/14/16/20/24/28/32，正文对比度 ≥4.5:1，可点区域 ≥44×44。
-- **可访问性**：语义标签、`aria-label`、`:focus-visible`、`prefers-reduced-motion`。
-- **验收**：`check_design` 11 屏 × 3 尺寸全通过（无截断、叠字、对比度、点击区、固定栏遮挡、死链、脚本报错问题）；`look_design` 已逐屏看过渲染图。
-
----
-
-## 不做（按课程设计范围）
-
-真实支付 / 物流 / 复杂推荐算法 / 后台管理系统 / 真实用户体系。

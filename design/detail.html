@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="dsh-design" content="app">
-<title>商品详情 · 青柠集</title>
+<title>商品详情 · 理淘</title>
 <script src="icons.js"></script>
 <script src="data.js"></script>
 <script src="store.js"></script>
@@ -12,15 +12,28 @@
 <script src="app.js"></script>
 <style>
 /* 详情页特有 */
-.gallery{position:relative}
-.gallery .ph{height:300px;border-radius:0}
-.gallery .ph-art{width:46%;height:46%}
-.dots{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:6px}
-.dots span{width:6px;height:6px;border-radius:999px;background:rgba(255,255,255,.55)}
-.dots span.on{width:18px;background:#fff}
-.gcount{position:absolute;right:16px;bottom:12px;background:rgba(20,40,26,.82);color:#fff;
-  font-size:var(--fs-12);padding:3px 10px;border-radius:999px}
-.dbody{padding:var(--sp-5)}
+.gallery{position:relative;user-select:none;background:#F3EFF7}
+.gallery .ph{height:330px;border-radius:0}
+.gallery .ph-art{width:44%;height:44%}
+.gnav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:36px;height:36px;border-radius:50%;
+  background:rgba(31,23,38,.42);color:#fff;display:grid;place-items:center;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.gnav:active{background:rgba(31,23,38,.68)}
+.gnav.prev{left:12px}
+.gnav.next{right:12px}
+.dots{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:6px;z-index:3}
+.dots .dot{width:6px;height:6px;padding:0;border-radius:999px;background:rgba(255,255,255,.55);transition:width .18s}
+.dots .dot.on{width:18px;background:#fff}
+.gcount{position:absolute;right:14px;bottom:12px;z-index:3;background:rgba(31,23,38,.74);color:#fff;
+  font-size:var(--fs-12);padding:3px 10px;border-radius:999px;font-variant-numeric:tabular-nums;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.gthumbs{display:flex;gap:8px;padding:10px var(--sp-4) 0;overflow-x:auto;scrollbar-width:none}
+.gthumbs::-webkit-scrollbar{display:none}
+.gthumb{width:56px;height:56px;flex:0 0 56px;border-radius:10px;overflow:hidden;padding:0;
+  border:2px solid transparent;opacity:.68;transition:opacity .15s,border-color .15s}
+.gthumb.on{opacity:1;border-color:var(--primary)}
+.gthumb .ph{width:100%;height:100%}
+.dbody{padding:var(--sp-4) var(--sp-5) var(--sp-5)}
 .dhead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3)}
 .dhead .price{font-size:var(--fs-28)}
 .dtitle{font-size:var(--fs-20);font-weight:700;line-height:1.4;margin-top:var(--sp-3)}
@@ -34,7 +47,7 @@
 .kv span{color:var(--muted)}
 .kv b{font-weight:600}
 .sellerbox{display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-5);padding:var(--sp-4);
-  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md)}
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-1)}
 .sellerbox .sinfo{flex:1;min-width:0}
 .sellerbox .sinfo b{font-size:var(--fs-14);display:block}
 .sellerbox .sinfo small{font-size:var(--fs-12);color:var(--muted)}
@@ -45,15 +58,18 @@
 <div class="topnav">
   <a class="iconbtn" href="home.html" aria-label="返回"><svg class="ti" viewBox="0 0 24 24"><use href="#i-back"/></svg></a>
   <h1>商品详情</h1>
-  <a class="iconbtn" href="search.html" aria-label="搜索"><svg class="ti" viewBox="0 0 24 24"><use href="#i-search"/></svg></a>
+  <div class="topnav-acts">
+    <button type="button" class="iconbtn" id="detail-share" aria-label="分享商品"><svg class="ti" viewBox="0 0 24 24"><use href="#i-share"/></svg></button>
+    <button type="button" class="iconbtn" id="detail-report" aria-label="举报商品"><svg class="ti" viewBox="0 0 24 24"><use href="#i-flag"/></svg></button>
+  </div>
 </div>
 
 <div id="detail"></div>
 
 <div class="actionbar">
-  <a class="iconact" id="fav" href="#"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg><span>收藏</span></a>
-  <a class="iconact" href="messages.html"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg><span>消息</span></a>
-  <button class="btn btn-primary" id="contact">联系卖家</button>
+  <button type="button" class="iconact" id="fav"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg><span>收藏</span></button>
+  <button type="button" class="btn btn-soft" id="contact">联系卖家</button>
+  <button type="button" class="btn btn-primary" id="tradebtn">发起交易</button>
 </div>
 
 </body>

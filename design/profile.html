@@ -4,63 +4,68 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="dsh-design" content="app">
-<title>我的 · 青柠集</title>
+<title>我的 · 理淘</title>
 <script src="icons.js"></script>
 <script src="data.js"></script>
 <script src="store.js"></script>
 <script src="shell.js"></script>
 <script src="app.js"></script>
 <style>
-.profilehead{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-6) var(--sp-5) var(--sp-5)}
-.profilehead .info{flex:1;min-width:0}
-.profilehead .info b{font-size:var(--fs-20);font-weight:700;display:block}
-.profilehead .info small{font-size:var(--fs-12);color:var(--muted)}
-.profilehead .edit{width:44px;height:44px;border-radius:50%;background:var(--surface-2);
-  display:grid;place-items:center;color:var(--muted)}
-.profilehead .edit svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-.stats{display:flex;margin:0 var(--sp-5) var(--sp-5);background:var(--surface);border-radius:var(--radius-md);
-  border:1px solid var(--line);padding:var(--sp-4) 0}
-.stats a{flex:1;text-align:center;border-right:1px solid var(--line)}
-.stats a:last-child{border-right:none}
-.stats b{font-size:var(--fs-20);font-weight:700;color:var(--primary-deep);display:block}
-.stats small{font-size:var(--fs-12);color:var(--muted)}
-.sectitle{font-size:var(--fs-12);color:var(--muted);padding:var(--sp-4) var(--sp-5) var(--sp-2)}
+.sectitle{font-size:var(--fs-12);color:var(--muted);padding:var(--sp-4) var(--sp-5) var(--sp-1)}
 .listrow .ic{background:var(--surface-2);color:var(--primary-deep)}
-.about{margin:var(--sp-5);padding:var(--sp-4);border-radius:var(--radius-md);background:var(--surface-2);
+.about{margin:var(--sp-4) var(--sp-4) var(--sp-5);padding:var(--sp-4);border-radius:var(--radius-md);background:var(--surface-2);
   font-size:var(--fs-12);color:var(--muted);line-height:1.7}
 </style>
 </head>
 <body data-page="profile" data-active="profile">
 
-<div class="profilehead">
-  <span class="avatar lg">我</span>
-  <div class="info"><b>我</b><small>主校区 · 校内认证学生</small></div>
-  <a class="edit" href="settings.html" aria-label="设置"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></a>
-</div>
-
-<div class="stats">
-  <a href="my-posts.html"><b id="postcount">0</b><small>我的发布</small></a>
-  <a href="favorites.html"><b id="favcount">0</b><small>我的收藏</small></a>
-  <a href="messages.html"><b id="msgcount">0</b><small>消息</small></a>
-</div>
+<section class="campus-card">
+  <img class="campus-wm" src="assets/njust-logo.svg" alt="" aria-hidden="true">
+  <div class="campus-card-top">
+    <span class="avatar lg" id="me-avatar">理</span>
+    <div class="info">
+      <b>
+        <span id="me-name">未登录</span>
+        <span class="auth-tag warn" id="me-auth-tag"><img class="njust-mini" src="assets/njust-logo.svg" alt="南理工校徽"><span id="me-auth-txt">未登录</span></span>
+      </b>
+      <small id="me-campus">点击登录账号或关联 @njust.edu.cn 教育邮箱</small>
+    </div>
+    <a class="edit" href="settings.html" aria-label="设置"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></a>
+  </div>
+  <div id="campus-action"></div>
+  <div class="stats">
+    <a href="my-posts.html"><b id="postcount">0</b><small>我的发布</small></a>
+    <a href="favorites.html"><b id="favcount">0</b><small>我的收藏</small></a>
+    <a href="orders.html"><b id="ordercount">0</b><small>我的交易</small></a>
+    <a href="messages.html"><b id="msgcount">0</b><small>消息</small></a>
+  </div>
+</section>
 
 <div class="sectitle">我的交易</div>
 <div class="listgroup">
+  <a class="listrow" href="orders.html"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
+    <span class="tx"><b>我的交易</b><small>查看预约面交与已完成订单</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
   <a class="listrow" href="my-posts.html"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-tag"/></svg></span>
     <span class="tx"><b>我的发布</b><small>管理已上架 / 已下架的闲置</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
   <a class="listrow" href="favorites.html"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span>
     <span class="tx"><b>我的收藏</b><small>看看之前心动的商品</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
   <a class="listrow" href="messages.html"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></span>
-    <span class="tx"><b>消息</b><small>和买家的咨询会话</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
+    <span class="tx"><b>消息</b><small>和同学的咨询会话</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
 </div>
 
-<div class="sectitle">其他</div>
+<div class="sectitle">校园身份与设置</div>
 <div class="listgroup">
+  <a class="listrow" href="verify-edu.html"><span class="ic ic-crest"><img src="assets/njust-logo.svg" alt="南理工校徽"></span>
+    <span class="tx"><b>教育邮箱认证</b><small id="me-edu-sub">绑定 @njust.edu.cn 解锁发布与交易</small></span>
+    <span class="tail"><span class="stat warn" id="me-edu-pill">待认证</span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></span></a>
+  <a class="listrow" href="#" id="me-seller-link" style="display:none"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span>
+    <span class="tx"><b>我的个人主页与信用</b><small id="me-credit-sub">查看在售商品、成交数与收到评价</small></span>
+    <svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
   <a class="listrow" href="settings.html"><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></span>
-    <span class="tx"><b>设置</b><small>校区、通知与演示数据</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
+    <span class="tx"><b>设置</b><small>头像资料、密码安全、校区偏好与黑名单</small></span><svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg></a>
 </div>
 
-<div class="about">青柠集 · 校园二手交易平台课程设计 Demo<br>全部数据保存在本机浏览器（localStorage），不涉及真实支付、物流与用户体系。</div>
+<div class="about">理淘（Litao）· 南理工校园二手交易平台<br>支持常用邮箱注册，关联 @njust.edu.cn 教育邮箱后即可发布闲置、咨询卖家并完成校内面交交易。</div>
 
 </body>
 </html>

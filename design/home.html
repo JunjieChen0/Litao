@@ -4,56 +4,80 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="dsh-design" content="app">
-<title>首页 · 青柠集</title>
+<title>首页 · 理淘</title>
 <script src="icons.js"></script>
 <script src="data.js"></script>
 <script src="store.js"></script>
 <script src="shell.js"></script>
 <script src="app.js"></script>
 <style>
-/* 首页特有：刷新提示条 */
-.pullhint{display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 0 0;
-  font-size:var(--fs-12);color:var(--muted)}
-.pullhint svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-.pullhint a{color:var(--primary-deep);font-weight:600}
+/* 首页特有：推荐栏内联刷新按钮 */
+.sechead-tools{display:flex;align-items:center;gap:8px}
+.refresh-pill{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;
+  border-radius:var(--radius-pill);background:var(--surface);border:1px solid var(--line);
+  font-size:11px;color:var(--primary-deep);font-weight:600}
+.refresh-pill:active{background:var(--primary-soft)}
+.refresh-pill svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 </style>
 </head>
 <body data-page="home" data-active="home">
 
-<div class="pagehead">
-  <h1>今天想淘点什么？</h1>
-  <p>校内 <span class="hl" id="count">0</span> 件闲置在等你 · 主校区</p>
-</div>
+<section class="hero-band">
+  <div class="brand-row">
+    <div class="brand-lockup">
+      <span class="brand-crest"><img src="assets/njust-logo.svg" alt="南京理工大学校徽"></span>
+      <div class="brand-txt">
+        <div class="brand-title">
+          <span class="brand-wordmark">理淘</span>
+          <span class="brand-en">LITAO</span>
+        </div>
+        <div class="brand-sub">南京理工大学 · 校园闲置流转平台</div>
+      </div>
+    </div>
+    <a class="campus-pill" href="settings.html" aria-label="切换所在校区">
+      <svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>
+      <span id="campus-label">南京校区</span>
+    </a>
+  </div>
 
-<div class="searchbox">
-  <a class="searchfield" href="search.html"><svg class="ti-sm" viewBox="0 0 24 24"><use href="#i-search"/></svg><span>搜一搜：考研数学、台灯、收纳箱</span></a>
-  <a class="searchbtn" href="search.html" aria-label="搜索"><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg></a>
-</div>
+  <div class="searchbox">
+    <a class="searchfield" href="search.html">
+      <svg class="ti-sm" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+      <span class="ph-tx">搜一搜：考研数学、iPad、台灯</span>
+      <span class="searchpill">搜索</span>
+    </a>
+  </div>
+</section>
+
+<div id="home-edu-banner"></div>
 
 <nav class="cats" id="cats" aria-label="分类"></nav>
 
 <div class="strip"></div>
 
-<div class="chips" id="quickchips">
-  <a class="chip on" href="category.html">全部商品</a>
-  <a class="chip" href="category.html?cat=教材">教材专区</a>
-  <a class="chip" href="category.html?sort=最新">最新发布</a>
-  <a class="chip" href="category.html?price=50">50 元以内</a>
-  <a class="chip" href="category.html?cat=家具">毕业甩卖</a>
+<div class="chips" id="home-campus-chips">
+  <button type="button" class="chip on" data-campus="全部">全部校区</button>
+  <button type="button" class="chip" data-campus="南京校区">南京校区</button>
+  <button type="button" class="chip" data-campus="江阴校区">江阴校区</button>
+  <button type="button" class="chip" data-campus="盱眙基地">盱眙基地</button>
 </div>
 
 <div class="sechead">
   <h2>为你推荐</h2>
-  <span class="meta">每日 08:00 更新</span>
-</div>
-
-<div class="pullhint" id="refresh">
-  <svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
-  <span>下拉刷新 · <a href="category.html">更多筛选</a></span>
+  <div class="sechead-tools">
+    <span class="meta">当前 <span class="hl" id="count">0</span> 件在售</span>
+    <button type="button" class="refresh-pill" id="refresh-btn" aria-label="刷新最新">
+      <svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
+      <span>换一批</span>
+    </button>
+  </div>
 </div>
 
 <div class="flow" id="flow"></div>
-<div class="endnote" id="endnote">— 上拉加载更多 —</div>
+<div class="loadmore-wrap" id="home-loadmore" style="display:none">
+  <button type="button" class="btn btn-soft loadmore-btn" id="home-more-btn">加载更多闲置</button>
+</div>
+<div class="endnote" id="endnote">— 正在加载 —</div>
 
 </body>
 </html>

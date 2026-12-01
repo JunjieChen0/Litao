@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-layout="grid">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app">
+<title>个人主页 · 理淘</title>
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="shell.js"></script>
+<script src="app.js"></script>
+<style>
+.sh-sec{padding:var(--sp-4) var(--sp-5) var(--sp-2);font-size:var(--fs-14);font-weight:700;color:var(--ink)}
+</style>
+</head>
+<body data-page="seller" data-tabbar="none">
+
+<div class="topnav">
+  <a class="iconbtn" href="javascript:history.back()" aria-label="返回"><svg class="ti" viewBox="0 0 24 24"><use href="#i-back"/></svg></a>
+  <h1 id="seller-nav-title">个人主页</h1>
+  <button type="button" class="iconbtn" id="seller-report-btn" aria-label="举报用户" style="display:none"><svg class="ti" viewBox="0 0 24 24"><use href="#i-flag"/></svg></button>
+</div>
+
+<div id="seller-root"></div>
+
+</body>
+</html>

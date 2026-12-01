@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Litao" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/njust_purple</item>
+        <item name="colorPrimaryDark">@color/njust_purple_deep</item>
+        <item name="colorAccent">@color/njust_gold</item>
+        <item name="android:windowBackground">@color/njust_bg</item>
+        <item name="android:statusBarColor">@color/njust_hero_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
