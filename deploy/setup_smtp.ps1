@@ -1,4 +1,9 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param(
+    # 云服务器的 SSH 地址，如 root@1.2.3.4 或 ~/.ssh/config 里的别名
+    [string]$Server = ""
+)
+
+$ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
 
@@ -44,11 +49,15 @@ if ([string]::IsNullOrWhiteSpace($fromName)) { $fromName = "理淘 Litao" }
 
 Write-Host ""
 Write-Host "请选择要配置的目标环境："
-Write-Host "  1) 仅配置 AWS 云端服务器 (aws-256g) [默认]"
-Write-Host "  2) 同时配置 AWS 云端服务器 + 本机 (e:\Litao\.env)"
+Write-Host "  1) 仅配置阿里云服务器 [默认]"
+Write-Host "  2) 同时配置阿里云服务器 + 本机 (e:\Litao\.env)"
 Write-Host "  3) 仅配置本机 (e:\Litao\.env)"
 $target = Read-Host "请输入选项 [默认 1]"
 if ([string]::IsNullOrWhiteSpace($target)) { $target = "1" }
+if ($target -ne "3" -and [string]::IsNullOrWhiteSpace($Server)) {
+    $Server = (Read-Host "阿里云服务器 SSH 地址 (如 root@1.2.3.4)").Trim()
+    if ([string]::IsNullOrWhiteSpace($Server)) { throw "服务器地址不能为空" }
+}
 
 $testTo = (Read-Host "测试收件邮箱 (推荐填你的 @njust.edu.cn，直接回车跳过发送测试)").Trim()
 
@@ -114,8 +123,8 @@ print("LOCAL_ENV_UPDATED")
 }
 
 if ($target -eq "1" -or $target -eq "2") {
-    Write-Host "`n==> 正在安全推送 SMTP 配置至 AWS (aws-256g)..." -ForegroundColor Cyan
-    $jsonPayload | ssh -o BatchMode=yes aws-256g "bash ~/litao/deploy/setup_smtp.sh --stdin"
+    Write-Host "`n==> 正在安全推送 SMTP 配置至 $Server ..." -ForegroundColor Cyan
+    $jsonPayload | ssh $Server "sudo bash /opt/litao/deploy/setup_smtp.sh --stdin"
 }
 
 Write-Host "`n完成！`.env` 支持热读取，无需重启后端服务。" -ForegroundColor Green

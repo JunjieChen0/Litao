@@ -50,10 +50,10 @@
   </div>
 
   <label for="url">后端服务地址</label>
-  <input id="url" type="url" placeholder="http://3.148.189.137" autocomplete="off">
+  <input id="url" type="url" placeholder="http://115.29.229.178:8080" autocomplete="off">
 
   <div class="presets">
-    <button type="button" class="chip" data-u="http://3.148.189.137">AWS 公网服务器 (3.148.189.137)</button>
+    <button type="button" class="chip" data-u="http://115.29.229.178:8080">阿里云公网服务器 (115.29.229.178)</button>
     <button type="button" class="chip" data-u="http://10.29.129.155:8765">本机 Wi-Fi (10.29.129.155)</button>
     <button type="button" class="chip" data-u="http://10.0.2.2:8765">Android 模拟器 (10.0.2.2)</button>
     <button type="button" class="chip" data-u="http://127.0.0.1:8765">USB 反向代理 (127.0.0.1)</button>
@@ -81,7 +81,7 @@
   if (window.LitaoNative && LitaoNative.getServerUrl){
     inp.value = LitaoNative.getServerUrl();
   } else {
-    inp.value = 'http://3.148.189.137';
+    inp.value = 'http://115.29.229.178:8080';
   }
 
   document.querySelectorAll('.chip').forEach(function(c){

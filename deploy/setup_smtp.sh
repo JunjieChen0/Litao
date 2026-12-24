@@ -147,7 +147,7 @@ if [ "${LITAO_SKIP_VERIFY:-0}" = "1" ]; then
 fi
 
 echo "==> 检查健康接口..."
-curl -fsS http://127.0.0.1/api/health || curl -fsS http://127.0.0.1:8765/api/health || true
+curl -fsS "http://127.0.0.1:${LITAO_PORT:-8080}/api/health" || curl -fsS http://127.0.0.1/api/health || curl -fsS http://127.0.0.1:8765/api/health || true
 echo ""
 
 if [ -n "${TEST_TO:-}" ]; then

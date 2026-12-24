@@ -14,7 +14,7 @@ root = sys.argv[1]
 zip_path = sys.argv[2]
 
 include_dirs = ["server", "design", "deploy"]
-include_files = ["requirements.txt", ".env.example"]
+include_files = ["requirements.txt", ".env.example", "downloads/litao-njust.apk"]
 
 def should_skip(rel_posix: str) -> bool:
     parts = rel_posix.split("/")

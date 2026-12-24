@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
     private fun getCurrentServerUrl(): String {
         val saved = prefs.getString("server_url", null)?.trim()?.trimEnd('/')
         if (!saved.isNullOrEmpty()) return saved
-        return "http://3.148.189.137"
+        return "http://115.29.229.178:8080"
     }
 
     inner class LitaoBridge {
@@ -339,7 +339,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 PackageInfoCompat.getLongVersionCode(pkgInfo).toInt()
             } catch (_: Exception) {
-                4
+                5
             }
         }
 
@@ -355,9 +355,9 @@ class MainActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION")
                     packageManager.getPackageInfo(packageName, 0)
                 }
-                pkgInfo.versionName ?: "1.2.0"
+                pkgInfo.versionName ?: "1.2.1"
             } catch (_: Exception) {
-                "1.2.0"
+                "1.2.1"
             }
         }
 

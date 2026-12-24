@@ -45,21 +45,36 @@
 
 > 数据库自动生成于 `server/data/litao.db`（SQLite），用户上传的实拍图保存于 `server/uploads/`，均已加入 `.gitignore`。
 
-### 方式三：AWS EC2 公网部署 + QQ / 163 邮箱发信（推荐手机流量随时访问）
-1. **AWS 安全组放行**：在 EC2 控制台 → 安全组（Security Group）→ 入站规则，放行 **TCP 8765**（或配 `deploy/nginx-litao.conf` 放行 `80/443`）。
-2. **上传并一键安装**（支持 Ubuntu / Amazon Linux）：
+### 方式三：阿里云公网部署 + QQ / 163 邮箱发信（推荐手机流量随时访问）
+适用于 ECS 或轻量应用服务器，系统选 Alibaba Cloud Linux 3 或 Ubuntu 22.04 / 24.04 / 26.04。
+
+1. **放行端口**：ECS 在「安全组」入方向放行 **TCP 8080**；轻量应用服务器在「防火墙」放行 TCP 8080。后端直接监听 8080，不使用 Nginx，也不占用 80 端口。
+2. **导出旧服务器数据**（有旧服务器时）：把 `deploy/backup_data.sh` 传到旧服务器执行，得到 `litao-data-*.tar.gz`，内含数据库、上传图片、会话密钥和 `.env`，请勿公开。
    ```bash
-   # 本地已打包好 dist/litao-server-bundle.zip，上传到服务器后：
-   mkdir -p ~/litao && unzip -o litao-server-bundle.zip -d ~/litao
-   cd ~/litao && bash deploy/setup_aws.sh
+   bash backup_data.sh ~/litao
    ```
-3. **填入 QQ / 163 邮箱授权码**（热读取，无需重启服务）：
+3. **打包、上传并一键安装**：
+   ```powershell
+   # 本机 PowerShell
+   powershell -ExecutionPolicy Bypass -File deploy\pack_for_aws.ps1
+   scp dist\litao-server-bundle.zip root@<阿里云公网IP>:~/
+   ```
    ```bash
-   nano ~/litao/.env
-   # 测试真实收信（支持 @njust.edu.cn）：
-   ~/litao/.venv/bin/python ~/litao/server/test_smtp.py 你的邮箱@njust.edu.cn
+   # 阿里云服务器
+   python3 -m zipfile -e litao-server-bundle.zip ~/litao-src
+   sudo bash ~/litao-src/deploy/setup_aliyun.sh      # 安装到 /opt/litao，重复执行即升级
    ```
-4. **App 连接公网后端**：打开手机安装的 `dist/litao-njust.apk`，在服务器配置页输入 `http://<你的AWS公网IP>:8765` 即可 4G/5G 随时使用。
+4. **导入旧数据**（可选）：
+   ```bash
+   sudo bash /opt/litao/deploy/restore_data.sh litao-data-xxxx.tar.gz
+   ```
+5. **配置发信邮箱**（导入的数据里已有 `.env` 时可跳过）：
+   ```bash
+   sudo bash /opt/litao/deploy/setup_smtp.sh
+   ```
+6. **App 连接新后端**：打开 App，在服务器配置页输入 `http://<阿里云公网IP>:8080`。
+
+> 直接用公网 IP 访问无需域名。若把域名解析到中国内地的服务器，需要先完成 ICP 备案。
 
 ---
 
@@ -96,7 +111,10 @@ Litao/
 │   ├── test_smtp.py     # 单命令测试真实 SMTP 发信工具
 │   └── config.py        # .env 热加载与目录/密钥管理
 ├── deploy/
-│   ├── setup_aws.sh     # AWS EC2（Ubuntu / Amazon Linux）一键部署与 systemd 脚本
+│   ├── setup_aliyun.sh  # 阿里云一键部署与 systemd 脚本
+│   ├── backup_data.sh   # 从旧服务器导出数据库、图片和配置
+│   ├── restore_data.sh  # 在新服务器导入上述数据
+│   ├── setup_aws.sh     # AWS EC2（Ubuntu / Amazon Linux）旧版部署与 systemd 脚本
 │   ├── nginx-litao.conf # 可选 Nginx 反向代理模板
 │   └── pack_for_aws.ps1 # 打包服务端纯净部署包脚本
 ├── android/             # 原生 Android WebView 工程（edu.njust.litao）
@@ -109,7 +127,7 @@ Litao/
 │   └── icons.svg / icons.js          # 线性图标与双色分类图标
 ├── dist/
 │   ├── litao-njust.apk               # 编译好的 Android 安装包
-│   └── litao-server-bundle.zip       # 用于上传 AWS EC2 的后端部署包
+│   └── litao-server-bundle.zip       # 用于上传云服务器的后端部署包
 ├── .env.example
 ├── requirements.txt
 └── README.md

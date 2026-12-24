@@ -135,12 +135,12 @@ def get_app_version_info() -> dict:
             return default
 
     return {
-        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 4),
-        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.2.0"),
+        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 5),
+        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.2.1"),
         "minVersionCode": pick_int("APP_MIN_VERSION_CODE", 1),
         "downloadUrl": pick_str("APP_DOWNLOAD_URL", "/downloads/litao-njust.apk"),
         "releaseNotes": pick_str(
             "APP_RELEASE_NOTES",
-            "1. 新增交易/咨询离线邮件提醒与账号注销安全控制；\n2. 新增合规协议、敏感词过滤与运营审核机制；\n3. 优化新版本自动检测下载体验。",
+            "服务器迁移至阿里云，更新默认服务器地址。",
         ),
     }
