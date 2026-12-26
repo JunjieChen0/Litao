@@ -5,4 +5,8 @@
     <color name="njust_hero_bg">#F2E6F7</color>
     <color name="njust_bg">#F8F6FA</color>
     <color name="njust_gold">#E5B95C</color>
+    <color name="njust_gold_deep">#7B5212</color>
+    <color name="litao_ink">#1F1726</color>
+    <color name="litao_muted">#6B6076</color>
+    <color name="litao_line">#EBE5F0</color>
 </resources>

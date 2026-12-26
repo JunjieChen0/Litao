@@ -359,7 +359,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 PackageInfoCompat.getLongVersionCode(pkgInfo).toInt()
             } catch (_: Exception) {
-                8
+                9
             }
         }
 
@@ -375,9 +375,9 @@ class MainActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION")
                     packageManager.getPackageInfo(packageName, 0)
                 }
-                pkgInfo.versionName ?: "1.3.2"
+                pkgInfo.versionName ?: "1.3.3"
             } catch (_: Exception) {
-                "1.3.2"
+                "1.3.3"
             }
         }
 

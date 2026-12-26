@@ -5,10 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.widget.FrameLayout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.BulletSpan
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDialog
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import org.json.JSONObject
@@ -93,37 +100,93 @@ class AppUpdater(private val activity: Activity) {
     }
 
     private fun showUpdateDialog(release: Release) {
-        val builder = AlertDialog.Builder(activity)
-            .setTitle("发现新版本 v${release.versionName}")
-            .setMessage(release.notes)
-            .setCancelable(false)
-            .setPositiveButton("立即更新") { _, _ -> download(release) }
-        if (!isForced(release)) {
-            builder.setNegativeButton("稍后再说") { _, _ ->
+        val size = if (release.size > 0) " · %.1f MB".format(release.size / 1048576.0) else ""
+        showDialog(
+            title = "发现新版本",
+            badge = "v${release.versionName}$size",
+            message = bulleted(release.notes),
+            positive = "立即更新" to { download(release) },
+            negative = if (isForced(release)) null else "稍后再说" to {
                 prefs.edit()
                     .putLong(KEY_SNOOZE_CODE, release.versionCode)
                     .putLong(KEY_SNOOZE_AT, System.currentTimeMillis())
                     .apply()
             }
-        }
-        builder.show()
+        )
     }
+
+    /** 更新说明每行前加一个圆点。 */
+    private fun bulleted(notes: String): CharSequence {
+        val gap = dp(8)
+        val color = ContextCompat.getColor(activity, R.color.njust_purple)
+        val text = SpannableStringBuilder()
+        notes.lines().filter { it.isNotBlank() }.forEach { line ->
+            if (text.isNotEmpty()) text.append("\n")
+            val start = text.length
+            text.append(line.trim())
+            text.setSpan(BulletSpan(gap, color), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return text
+    }
+
+    /** 更新流程共用的弹窗，样式与网页端一致。按钮传 null 时不显示。 */
+    private fun showDialog(
+        title: String,
+        badge: String?,
+        message: CharSequence,
+        positive: Pair<String, () -> Unit>?,
+        negative: Pair<String, () -> Unit>?,
+        cancelable: Boolean = false
+    ): AppCompatDialog {
+        val dialog = AppCompatDialog(activity, R.style.Theme_Litao_Dialog)
+        dialog.setContentView(R.layout.dialog_update)
+        dialog.setCancelable(cancelable)
+
+        fun bindButton(id: Int, action: Pair<String, () -> Unit>?) {
+            val button = dialog.findViewById<Button>(id)!!
+            if (action == null) {
+                button.visibility = View.GONE
+                return
+            }
+            button.text = action.first
+            button.setOnClickListener {
+                dialog.dismiss()
+                action.second()
+            }
+        }
+        dialog.findViewById<TextView>(R.id.update_title)!!.text = title
+        dialog.findViewById<TextView>(R.id.update_message)!!.text = message
+        dialog.findViewById<TextView>(R.id.update_badge)!!.apply {
+            text = badge
+            if (badge == null) visibility = View.GONE
+        }
+        bindButton(R.id.update_positive, positive)
+        bindButton(R.id.update_negative, negative)
+        if (positive == null || negative == null) {
+            dialog.findViewById<View>(R.id.update_button_gap)!!.visibility = View.GONE
+        }
+
+        dialog.show()
+        val width = minOf(dp(320), activity.resources.displayMetrics.widthPixels - dp(40))
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        return dialog
+    }
+
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
 
     private fun download(release: Release) {
         isBusy = true
-        val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val pad = (24 * activity.resources.displayMetrics.density).toInt()
-        val frame = FrameLayout(activity).apply {
-            setPadding(pad, pad, pad, 0)
-            addView(bar)
-        }
         var isCancelled = false
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("正在下载 v${release.versionName}")
-            .setView(frame)
-            .setCancelable(false)
-            .setNegativeButton("取消") { _, _ -> isCancelled = true }
-            .show()
+        val dialog = showDialog(
+            title = "正在下载更新",
+            badge = "v${release.versionName}",
+            message = "已下载 0%",
+            positive = null,
+            negative = "取消下载" to { isCancelled = true }
+        )
+        val bar = dialog.findViewById<ProgressBar>(R.id.update_progress)!!
+        val label = dialog.findViewById<TextView>(R.id.update_message)!!
+        bar.visibility = View.VISIBLE
 
         thread {
             var apk: File? = null
@@ -131,7 +194,10 @@ class AppUpdater(private val activity: Activity) {
             try {
                 apk = downloadApk(release) { percent ->
                     if (isCancelled || activity.isDestroyed) throw CancelledException()
-                    activity.runOnUiThread { bar.progress = percent }
+                    activity.runOnUiThread {
+                        bar.progress = percent
+                        label.text = "已下载 $percent%"
+                    }
                 }
             } catch (_: CancelledException) {
             } catch (e: Exception) {
@@ -150,13 +216,13 @@ class AppUpdater(private val activity: Activity) {
     }
 
     private fun showFailure(release: Release, error: String?) {
-        AlertDialog.Builder(activity)
-            .setTitle("更新失败")
-            .setMessage(error)
-            .setCancelable(false)
-            .setPositiveButton("重试") { _, _ -> download(release) }
-            .setNegativeButton("取消") { _, _ -> if (isForced(release)) showUpdateDialog(release) }
-            .show()
+        showDialog(
+            title = "更新失败",
+            badge = null,
+            message = error ?: "网络异常",
+            positive = "重试" to { download(release) },
+            negative = "取消" to { if (isForced(release)) showUpdateDialog(release) }
+        )
     }
 
     private fun downloadApk(release: Release, onProgress: (Int) -> Unit): File {
@@ -198,10 +264,11 @@ class AppUpdater(private val activity: Activity) {
             launchInstaller(apk)
             return
         }
-        AlertDialog.Builder(activity)
-            .setTitle("需要安装权限")
-            .setMessage("请在接下来的页面允许理淘安装应用，返回后会自动继续更新。")
-            .setPositiveButton("去开启") { _, _ ->
+        showDialog(
+            title = "需要安装权限",
+            badge = null,
+            message = "请在接下来的页面允许理淘安装应用，返回后会自动继续更新。",
+            positive = "去开启" to {
                 pendingApk = apk
                 try {
                     activity.startActivity(
@@ -214,9 +281,10 @@ class AppUpdater(private val activity: Activity) {
                     pendingApk = null
                     toast("无法打开设置，请手动允许理淘安装应用")
                 }
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            },
+            negative = "取消" to {},
+            cancelable = true
+        )
     }
 
     private fun launchInstaller(apk: File) {
