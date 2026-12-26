@@ -220,6 +220,7 @@ def init_db() -> None:
         _ensure_column(conn, "users", "is_admin", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "is_banned", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "ban_reason", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "users", "deleted_at", "INTEGER")
         _ensure_column(conn, "items", "views", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "thread_messages", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "reports", "handled_by", "TEXT NOT NULL DEFAULT ''")
@@ -276,7 +277,7 @@ def reset_seed_items(conn: sqlite3.Connection) -> None:
     seed_db(conn)
     for row in SEED_ITEMS:
         iid, status = row[0], row[11]
-        conn.execute("UPDATE items SET status = ? WHERE id = ?", (status, iid))
+        conn.execute("UPDATE items SET status = ? WHERE id = ? AND status != '已删除'", (status, iid))
     conn.commit()
 
 

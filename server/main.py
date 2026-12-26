@@ -81,7 +81,7 @@ def get_optional_user(request: Request, conn=Depends(get_db)):
     if not parsed:
         return None
     uid, tok_ver = parsed
-    row = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0", (uid,)).fetchone()
+    row = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0 AND deleted_at IS NULL", (uid,)).fetchone()
     if not row or int(row["token_version"] or 1) != tok_ver:
         return None
     return row
@@ -161,9 +161,7 @@ _RATE_BUCKETS: dict[str, list[float]] = {}
 
 
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    if fwd:
-        return fwd
+    # 不读 X-Forwarded-For：客户端可随意伪造。本机反向代理传来的真实 IP 由 uvicorn 写入 request.client
     return request.client.host if request.client else "unknown"
 
 
@@ -176,6 +174,11 @@ def _check_rate_limit(key: str, limit: int, window_sec: int) -> None:
         raise ApiError(429, "RATE_LIMITED", "操作过于频繁，请稍后再试")
     bucket.append(now)
     _RATE_BUCKETS[key] = bucket
+
+
+def _limit_code_sending(request: Request) -> None:
+    # 校园网常共用出口 IP，额度放宽；同一邮箱另有 60 秒冷却
+    _check_rate_limit(f"code:{_client_ip(request)}", limit=30, window_sec=600)
 
 
 def _allowed_img_path(url: str) -> bool:
@@ -209,7 +212,7 @@ def _user_trade_stats(conn, user_id: str) -> dict:
 
 def _serialize_user(conn, user) -> dict:
     uid = user["id"]
-    post_cnt = conn.execute("SELECT COUNT(*) FROM items WHERE seller_id = ?", (uid,)).fetchone()[0]
+    post_cnt = conn.execute("SELECT COUNT(*) FROM items WHERE seller_id = ? AND status != '已删除'", (uid,)).fetchone()[0]
     fav_cnt = conn.execute("SELECT COUNT(*) FROM favorites WHERE user_id = ?", (uid,)).fetchone()[0]
     order_cnt = conn.execute(
         "SELECT COUNT(*) FROM orders WHERE buyer_id = ? OR seller_id = ?", (uid, uid)
@@ -473,7 +476,8 @@ def _find_user_by_any_email(conn, email: str):
 
 
 @app.post("/api/auth/send-register-code")
-def send_register_code(body: SendCodeBody, conn=Depends(get_db)):
+def send_register_code(body: SendCodeBody, request: Request, conn=Depends(get_db)):
+    _limit_code_sending(request)
     email = normalize_email(body.email)
     if not is_valid_email(email):
         raise ApiError(400, "INVALID_EMAIL", "请输入有效的邮箱地址")
@@ -540,7 +544,9 @@ def register(body: RegisterBody, request: Request, response: Response, conn=Depe
 @app.post("/api/auth/login")
 def login(body: LoginBody, request: Request, response: Response, conn=Depends(get_db)):
     email = normalize_email(body.email)
-    _check_rate_limit(f"login:{_client_ip(request)}:{email}", limit=10, window_sec=300)
+    ip = _client_ip(request)
+    _check_rate_limit(f"login:{ip}", limit=60, window_sec=300)
+    _check_rate_limit(f"login:{ip}:{email}", limit=10, window_sec=300)
     user = _find_user_by_any_email(conn, email)
     if not user or not verify_password(body.password, user["password_hash"]):
         raise ApiError(401, "INVALID_CREDENTIALS", "邮箱或密码不正确")
@@ -552,7 +558,8 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
 
 
 @app.post("/api/auth/send-reset-code")
-def send_reset_code(body: SendCodeBody, conn=Depends(get_db)):
+def send_reset_code(body: SendCodeBody, request: Request, conn=Depends(get_db)):
+    _limit_code_sending(request)
     email = normalize_email(body.email)
     if not is_valid_email(email):
         raise ApiError(400, "INVALID_EMAIL", "请输入有效的邮箱地址")
@@ -617,17 +624,74 @@ def logout(response: Response):
     return {"ok": True}
 
 
-def _cleanup_upload_file(rel_url: str) -> None:
-    clean = (rel_url or "").strip()
-    if not clean.startswith("uploads/") or ".." in clean:
+# upload_image / upload_avatar 生成的文件名
+_UPLOAD_URL_RE = re.compile(r"uploads/((?:av_[0-9a-f]{12}|[0-9a-f]{14})\.jpg)")
+
+
+def _cleanup_upload_file(conn, rel_url: str) -> None:
+    """删除不再被任何商品、头像或聊天引用的上传图片。"""
+    matched = _UPLOAD_URL_RE.fullmatch(rel_url or "")
+    if not matched:
         return
-    fname = clean.split("/", 1)[1]
-    target = (UPLOADS_DIR / fname).resolve()
+    fname = matched.group(1)
+    # 按文件名而非完整路径查，uploads/./x.jpg 这类写法也算引用
+    in_use = conn.execute(
+        """
+        SELECT EXISTS (SELECT 1 FROM items WHERE instr(images_json, ?))
+            OR EXISTS (SELECT 1 FROM users WHERE instr(avatar_url, ?))
+            OR EXISTS (SELECT 1 FROM thread_messages WHERE instr(image_url, ?))
+        """,
+        (fname, fname, fname),
+    ).fetchone()[0]
+    if in_use:
+        return
     try:
-        if target.parent == UPLOADS_DIR.resolve() and target.is_file():
-            target.unlink(missing_ok=True)
-    except Exception:
+        (UPLOADS_DIR / fname).unlink(missing_ok=True)
+    except OSError:
         pass
+
+
+def _get_item_or_404(conn, item_id: str):
+    row = conn.execute("SELECT * FROM items WHERE id = ? AND status != '已删除'", (item_id,)).fetchone()
+    if not row:
+        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在或已被删除")
+    return row
+
+
+def _remove_item(conn, item_id: str) -> bool:
+    """删除商品，有历史订单时只标记为「已删除」以保留双方的交易与评价；有待面交订单时返回 False。
+
+    须在写事务中调用，避免检查之后又有人下单。
+    """
+    statuses = {r["status"] for r in conn.execute("SELECT status FROM orders WHERE item_id = ?", (item_id,))}
+    if "待面交" in statuses:
+        return False
+    if statuses:
+        conn.execute("UPDATE items SET status = '已删除' WHERE id = ?", (item_id,))
+        conn.execute("DELETE FROM favorites WHERE item_id = ?", (item_id,))
+    else:
+        conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+    return True
+
+
+def _anonymize_user(conn, user_id: str) -> None:
+    """清除个人信息，仅保留账号 ID 供对方的订单和评价引用。"""
+    conn.execute("DELETE FROM threads WHERE buyer_id = ? OR seller_id = ?", (user_id, user_id))
+    conn.execute("DELETE FROM favorites WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM blocks WHERE blocker_id = ? OR blocked_id = ?", (user_id, user_id))
+    conn.execute("DELETE FROM item_comments WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM reports WHERE reporter_id = ?", (user_id,))
+    conn.execute("UPDATE items SET description = '' WHERE seller_id = ?", (user_id,))
+    conn.execute(
+        """
+        UPDATE users
+        SET email = 'deleted:' || id, password_hash = '', name = '已注销用户', avatar_url = '', bio = '',
+            notify = 0, edu_email = NULL, edu_verified = 0, edu_verified_at = NULL, is_admin = 0,
+            token_version = COALESCE(token_version, 1) + 1, deleted_at = ?
+        WHERE id = ?
+        """,
+        (int(time.time()), user_id),
+    )
 
 
 @app.post("/api/me/delete")
@@ -639,6 +703,7 @@ def delete_my_account(
 ):
     if not verify_password(body.password, user["password_hash"]):
         raise ApiError(400, "INVALID_PASSWORD", "密码不正确，无法注销账号")
+    conn.execute("BEGIN IMMEDIATE")
     active_orders = int(
         conn.execute(
             "SELECT COUNT(*) FROM orders WHERE (buyer_id = ? OR seller_id = ?) AND status = '待面交'",
@@ -651,26 +716,32 @@ def delete_my_account(
     img_paths: list[str] = []
     if user["avatar_url"]:
         img_paths.append(user["avatar_url"])
-    for row in conn.execute("SELECT images_json FROM items WHERE seller_id = ?", (user["id"],)).fetchall():
+    for row in conn.execute("SELECT id, images_json FROM items WHERE seller_id = ?", (user["id"],)).fetchall():
         try:
             for img in json.loads(row["images_json"] or "[]"):
                 img_paths.append(str(img))
         except Exception:
             pass
+        _remove_item(conn, row["id"])
 
-    conn.execute("DELETE FROM items WHERE seller_id = ?", (user["id"],))
     conn.execute("DELETE FROM thread_messages WHERE sender_id = ?", (user["id"],))
     conn.execute(
         "DELETE FROM email_codes WHERE user_id = ? OR email = ? OR email = ?",
         (user["id"], user["email"], user["edu_email"] or ""),
     )
-    conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+    has_orders = conn.execute(
+        "SELECT 1 FROM orders WHERE buyer_id = ? OR seller_id = ? LIMIT 1", (user["id"], user["id"])
+    ).fetchone()
+    if has_orders:
+        _anonymize_user(conn, user["id"])
+    else:
+        conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
     conn.commit()
 
     for p in img_paths:
-        _cleanup_upload_file(p)
+        _cleanup_upload_file(conn, p)
     response.delete_cookie(key=SESSION_COOKIE, path="/")
-    return {"ok": True, "message": "账号及个人发布数据已永久注销"}
+    return {"ok": True, "message": "账号已注销，个人信息已清除"}
 
 
 @app.patch("/api/me")
@@ -703,7 +774,13 @@ def update_me(body: UpdateMeBody, user=Depends(require_user), conn=Depends(get_d
 
 
 @app.post("/api/auth/edu/send-code")
-def send_edu_code(body: EduSendCodeBody, user=Depends(require_user), conn=Depends(get_db)):
+def send_edu_code(
+    body: EduSendCodeBody,
+    request: Request,
+    user=Depends(require_user),
+    conn=Depends(get_db),
+):
+    _limit_code_sending(request)
     edu_email = normalize_email(body.eduEmail)
     if not is_njust_edu_email(edu_email):
         raise ApiError(400, "INVALID_EDU_EMAIL", "仅支持南京理工大学教育邮箱（@njust.edu.cn）")
@@ -831,9 +908,7 @@ def list_items(
 
 @app.get("/api/items/{item_id}")
 def get_item(item_id: str, user=Depends(get_optional_user), conn=Depends(get_db)):
-    exists = conn.execute("SELECT seller_id FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not exists:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在或已被删除")
+    _get_item_or_404(conn, item_id)
     conn.execute("UPDATE items SET views = views + 1 WHERE id = ?", (item_id,))
     conn.commit()
 
@@ -846,7 +921,7 @@ def get_item(item_id: str, user=Depends(get_optional_user), conn=Depends(get_db)
 @app.get("/api/me/items")
 def my_items(user=Depends(require_user), conn=Depends(get_db)):
     rows = conn.execute(
-        f"{ITEM_SELECT_SQL} WHERE i.seller_id = ? ORDER BY i.created_ts DESC",
+        f"{ITEM_SELECT_SQL} WHERE i.seller_id = ? AND i.status != '已删除' ORDER BY i.created_ts DESC",
         (user["id"],),
     ).fetchall()
     return {"items": [_serialize_item(r, user["id"]) for r in rows]}
@@ -956,9 +1031,7 @@ def create_item(body: CreateItemBody, user=Depends(require_edu_verified), conn=D
 
 @app.patch("/api/items/{item_id}")
 def update_item(item_id: str, body: UpdateItemBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
-    row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not row:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    row = _get_item_or_404(conn, item_id)
     if row["seller_id"] != user["id"]:
         raise ApiError(403, "FORBIDDEN", "只能编辑自己发布的商品")
     if row["status"] not in {"在售", "已下架"}:
@@ -990,9 +1063,7 @@ def update_item(item_id: str, body: UpdateItemBody, user=Depends(require_edu_ver
 
 @app.patch("/api/items/{item_id}/status")
 def set_item_status(item_id: str, body: ItemStatusBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
-    row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not row:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    row = _get_item_or_404(conn, item_id)
     if row["seller_id"] != user["id"]:
         raise ApiError(403, "FORBIDDEN", "只能管理自己发布的商品")
     if body.status not in {"在售", "已下架"}:
@@ -1000,19 +1071,19 @@ def set_item_status(item_id: str, body: ItemStatusBody, user=Depends(require_edu
     if row["status"] in {"已预订", "已售出"}:
         raise ApiError(400, "ORDER_ACTIVE", f"当前商品状态为「{row['status']}」，请先在交易管理中处理订单")
 
-    conn.execute("UPDATE items SET status = ? WHERE id = ?", (body.status, item_id))
+    conn.execute("UPDATE items SET status = ? WHERE id = ? AND status != '已删除'", (body.status, item_id))
     conn.commit()
     return {"ok": True, "status": body.status}
 
 
 @app.delete("/api/items/{item_id}")
 def delete_item(item_id: str, user=Depends(require_user), conn=Depends(get_db)):
-    row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not row:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    row = _get_item_or_404(conn, item_id)
     if row["seller_id"] != user["id"]:
         raise ApiError(403, "FORBIDDEN", "只能删除自己发布的商品")
-    conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+    conn.execute("BEGIN IMMEDIATE")
+    if not _remove_item(conn, item_id):
+        raise ApiError(409, "ORDER_ACTIVE", "该商品有进行中的「待面交」交易，请先完成或取消后再删除")
     conn.commit()
     return {"ok": True}
 
@@ -1036,9 +1107,7 @@ def _serialize_comment(r, seller_id: str) -> dict:
 
 @app.get("/api/items/{item_id}/comments")
 def list_item_comments(item_id: str, conn=Depends(get_db)):
-    item = conn.execute("SELECT seller_id FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not item:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    item = _get_item_or_404(conn, item_id)
     rows = conn.execute(
         """
         SELECT c.*, u.name AS user_name, u.avatar_url AS user_avatar_url,
@@ -1055,9 +1124,7 @@ def list_item_comments(item_id: str, conn=Depends(get_db)):
 
 @app.post("/api/items/{item_id}/comments")
 def add_item_comment(item_id: str, body: CreateCommentBody, user=Depends(require_edu_verified), conn=Depends(get_db)):
-    item = conn.execute("SELECT seller_id FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not item:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    item = _get_item_or_404(conn, item_id)
     text = body.text.strip()
     if not text:
         raise ApiError(400, "EMPTY_COMMENT", "留言内容不能为空")
@@ -1180,9 +1247,7 @@ def list_favorites(user=Depends(require_user), conn=Depends(get_db)):
 
 @app.post("/api/favorites/{item_id}/toggle")
 def toggle_favorite(item_id: str, user=Depends(require_user), conn=Depends(get_db)):
-    exists = conn.execute("SELECT id FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not exists:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    _get_item_or_404(conn, item_id)
     fav = conn.execute(
         "SELECT 1 FROM favorites WHERE user_id = ? AND item_id = ?", (user["id"], item_id)
     ).fetchone()
@@ -1234,7 +1299,9 @@ def _serialize_thread_row(conn, r, viewer_id: str) -> dict:
         )
     item_row = None
     if r["item_id"] and not is_sys:
-        item_row = conn.execute(f"{ITEM_SELECT_SQL} WHERE i.id = ?", (r["item_id"],)).fetchone()
+        item_row = conn.execute(
+            f"{ITEM_SELECT_SQL} WHERE i.id = ? AND i.status != '已删除'", (r["item_id"],)
+        ).fetchone()
     return {
         "id": r["id"],
         "itemId": r["item_id"] or "",
@@ -1358,9 +1425,7 @@ def start_inquiry(
     user=Depends(require_edu_verified),
     conn=Depends(get_db),
 ):
-    item = conn.execute("SELECT * FROM items WHERE id = ?", (body.itemId,)).fetchone()
-    if not item:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
+    item = _get_item_or_404(conn, body.itemId)
     if item["seller_id"] == user["id"]:
         raise ApiError(400, "SELF_ITEM", "不能对自己的商品发起咨询")
     if _is_blocked_pair(conn, user["id"], item["seller_id"]):
@@ -1496,7 +1561,7 @@ def create_order(
     item = conn.execute(
         """
         SELECT i.*, u.campus AS seller_campus, u.name AS seller_name
-        FROM items i JOIN users u ON u.id = i.seller_id WHERE i.id = ?
+        FROM items i JOIN users u ON u.id = i.seller_id WHERE i.id = ? AND i.status != '已删除'
         """,
         (body.itemId,),
     ).fetchone()
@@ -1515,6 +1580,10 @@ def create_order(
     oid = "o_" + uuid.uuid4().hex[:10]
     now = int(time.time())
 
+    # 带状态条件更新：商品刚被他人预订或删除时不会重复下单，也不会把已删除的商品改回来
+    booked = conn.execute("UPDATE items SET status = '已预订' WHERE id = ? AND status = '在售'", (item["id"],))
+    if booked.rowcount == 0:
+        raise ApiError(409, "ITEM_UNAVAILABLE", "该商品刚刚被预订或下架，暂不可下单")
     conn.execute(
         """
         INSERT INTO orders (id, item_id, buyer_id, seller_id, price, campus, meetup_note, status, created_at, updated_at)
@@ -1522,7 +1591,6 @@ def create_order(
         """,
         (oid, item["id"], user["id"], item["seller_id"], item["price"], campus, note, now, now),
     )
-    conn.execute("UPDATE items SET status = '已预订' WHERE id = ?", (item["id"],))
     conn.commit()
     _ensure_inquiry_thread(conn, user["id"], item, f"我已发起交易预约（{campus}）：{note}")
     return {"ok": True, "orderId": oid}
@@ -1597,9 +1665,9 @@ def create_report(body: CreateReportBody, user=Depends(require_user), conn=Depen
     if body.targetType not in {"item", "user"}:
         raise ApiError(400, "INVALID_TARGET", "不支持的举报类型")
     if body.targetType == "item":
-        found = conn.execute("SELECT id FROM items WHERE id = ?", (body.targetId,)).fetchone()
+        found = conn.execute("SELECT id FROM items WHERE id = ? AND status != '已删除'", (body.targetId,)).fetchone()
     else:
-        found = conn.execute("SELECT id FROM users WHERE id = ?", (body.targetId,)).fetchone()
+        found = conn.execute("SELECT id FROM users WHERE id = ? AND deleted_at IS NULL", (body.targetId,)).fetchone()
     if not found:
         raise ApiError(404, "TARGET_NOT_FOUND", "举报对象不存在")
 
@@ -1676,13 +1744,13 @@ def admin_overview(_admin=Depends(require_admin), conn=Depends(get_db)):
     seed_ids = [row[0] for row in SEED_ITEMS]
     placeholders = ",".join("?" for _ in seed_ids)
     return {
-        "userCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0").fetchone()[0]),
+        "userCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0 AND deleted_at IS NULL").fetchone()[0]),
         "eduVerifiedCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0 AND edu_verified = 1").fetchone()[0]),
         "bannedCount": int(conn.execute("SELECT COUNT(*) FROM users WHERE is_seed = 0 AND is_banned = 1").fetchone()[0]),
         "activeItemCount": int(conn.execute("SELECT COUNT(*) FROM items WHERE status = '在售'").fetchone()[0]),
         "pendingReportCount": int(conn.execute("SELECT COUNT(*) FROM reports WHERE status = '待处理'").fetchone()[0]),
         "completedOrderCount": int(conn.execute("SELECT COUNT(*) FROM orders WHERE status = '已完成'").fetchone()[0]),
-        "seedItemCount": int(conn.execute(f"SELECT COUNT(*) FROM items WHERE id IN ({placeholders})", seed_ids).fetchone()[0]),
+        "seedItemCount": int(conn.execute(f"SELECT COUNT(*) FROM items WHERE id IN ({placeholders}) AND status != '已删除'", seed_ids).fetchone()[0]),
     }
 
 
@@ -1719,7 +1787,7 @@ def admin_list_reports(status: str = "待处理", _admin=Depends(require_admin),
             else:
                 target_status = "已删除"
         else:
-            u = conn.execute("SELECT name, is_banned FROM users WHERE id = ?", (r["target_id"],)).fetchone()
+            u = conn.execute("SELECT name, is_banned FROM users WHERE id = ? AND deleted_at IS NULL", (r["target_id"],)).fetchone()
             if u:
                 target_label = u["name"]
                 target_status = "已封禁" if u["is_banned"] else "正常"
@@ -1758,7 +1826,7 @@ def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depen
     elif body.action == "takedown_item":
         if rep["target_type"] != "item":
             raise ApiError(400, "INVALID_ACTION", "该举报对象不是商品")
-        conn.execute("UPDATE items SET status = '已下架' WHERE id = ?", (rep["target_id"],))
+        conn.execute("UPDATE items SET status = '已下架' WHERE id = ? AND status != '已删除'", (rep["target_id"],))
         new_status = "已下架商品"
     elif body.action == "ban_user":
         target_uid = rep["target_id"]
@@ -1767,7 +1835,7 @@ def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depen
             target_uid = it["seller_id"] if it else ""
         if not target_uid or target_uid == admin["id"]:
             raise ApiError(400, "INVALID_TARGET", "无法封禁该账号")
-        target_u = conn.execute("SELECT * FROM users WHERE id = ?", (target_uid,)).fetchone()
+        target_u = conn.execute("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL", (target_uid,)).fetchone()
         if not target_u or _is_admin(target_u):
             raise ApiError(400, "INVALID_TARGET", "不能封禁不存在的账号或管理员账号")
         ban_msg = note or f"举报核实违规：{rep['reason']}"
@@ -1790,7 +1858,7 @@ def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depen
 
 @app.get("/api/admin/users")
 def admin_list_users(q: str = "", _admin=Depends(require_admin), conn=Depends(get_db)):
-    where = "WHERE is_seed = 0"
+    where = "WHERE is_seed = 0 AND deleted_at IS NULL"
     params: list = []
     kw = (q or "").strip().lower()
     if kw:
@@ -1824,7 +1892,7 @@ def admin_list_users(q: str = "", _admin=Depends(require_admin), conn=Depends(ge
 def admin_ban_user(user_id: str, body: AdminBanBody, admin=Depends(require_admin), conn=Depends(get_db)):
     if user_id == admin["id"]:
         raise ApiError(400, "SELF_ACTION", "不能对自己执行封禁操作")
-    target = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0", (user_id,)).fetchone()
+    target = conn.execute("SELECT * FROM users WHERE id = ? AND is_seed = 0 AND deleted_at IS NULL", (user_id,)).fetchone()
     if not target:
         raise ApiError(404, "USER_NOT_FOUND", "用户不存在")
     if _is_admin(target):
@@ -1845,7 +1913,7 @@ def admin_ban_user(user_id: str, body: AdminBanBody, admin=Depends(require_admin
 
 @app.get("/api/admin/items")
 def admin_list_items(q: str = "", status: str = "", _admin=Depends(require_admin), conn=Depends(get_db)):
-    where = ["1=1"]
+    where = ["i.status != '已删除'"]
     params: list = []
     if status and status != "全部":
         where.append("i.status = ?")
@@ -1866,10 +1934,8 @@ def admin_list_items(q: str = "", status: str = "", _admin=Depends(require_admin
 def admin_takedown_item(item_id: str, body: AdminItemTakedownBody, _admin=Depends(require_admin), conn=Depends(get_db)):
     if body.status not in {"在售", "已下架"}:
         raise ApiError(400, "INVALID_STATUS", "状态仅支持 在售 / 已下架")
-    row = conn.execute("SELECT id FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not row:
-        raise ApiError(404, "ITEM_NOT_FOUND", "商品不存在")
-    conn.execute("UPDATE items SET status = ? WHERE id = ?", (body.status, item_id))
+    _get_item_or_404(conn, item_id)
+    conn.execute("UPDATE items SET status = ? WHERE id = ? AND status != '已删除'", (body.status, item_id))
     conn.commit()
     return {"ok": True, "status": body.status}
 
@@ -1878,9 +1944,13 @@ def admin_takedown_item(item_id: str, body: AdminItemTakedownBody, _admin=Depend
 def admin_purge_seed(_admin=Depends(require_admin), conn=Depends(get_db)):
     seed_ids = [row[0] for row in SEED_ITEMS]
     placeholders = ",".join("?" for _ in seed_ids)
-    cur = conn.execute(f"DELETE FROM items WHERE id IN ({placeholders})", seed_ids)
+    conn.execute("BEGIN IMMEDIATE")
+    rows = conn.execute(
+        f"SELECT id FROM items WHERE id IN ({placeholders}) AND status != '已删除'", seed_ids
+    ).fetchall()
+    deleted = sum(_remove_item(conn, r["id"]) for r in rows)
     conn.commit()
-    return {"ok": True, "deletedCount": cur.rowcount}
+    return {"ok": True, "deletedCount": deleted, "skippedCount": len(rows) - deleted}
 
 
 # ---------- App Release Version ----------

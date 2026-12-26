@@ -2024,7 +2024,7 @@
         e.preventDefault();
         confirmDialog({
           title: '确认永久注销账号？',
-          desc: '注销后将删除你的个人账号、头像及已发布闲置记录且不可恢复；须输入当前登录密码验证。',
+          desc: '注销后将清除你的账号、头像、聊天及已发布闲置且不可恢复；如有历史交易，对方的订单和评价会保留，你的名字显示为「已注销用户」。须输入当前登录密码验证。',
           extraHtml: '<div style="margin-top:10px"><input class="input" id="del-pw" type="password" style="height:44px" placeholder="请输入当前登录密码"></div>',
           confirmText: '确认注销',
           danger: true,
@@ -2151,12 +2151,12 @@
         if (purge) purge.addEventListener('click', function(){
           confirmDialog({
             title: '确认清理预设示例商品？',
-            desc: '将移除预设的示例商品，保留所有真实用户与交易数据。',
+            desc: '将移除预设的示例商品，保留所有真实用户与交易数据；有「待面交」订单的会跳过。',
             confirmText: '确认清理',
             danger: true,
             onConfirm: async function(){
               var res = await window.Store.adminPurgeSeed();
-              toast('已清理 ' + (res.deletedCount || 0) + ' 条示例商品');
+              toast('已清理 ' + (res.deletedCount || 0) + ' 条示例商品' + (res.skippedCount ? '，' + res.skippedCount + ' 条有待面交订单已跳过' : ''));
               load();
             }
           });
