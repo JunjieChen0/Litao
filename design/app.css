@@ -441,7 +441,7 @@ html.is-native-app .toast{top:16px}
   body{max-width:430px;min-height:100vh;margin:0 auto;position:relative;
     border-left:1px solid rgba(122,40,138,.10);border-right:1px solid rgba(122,40,138,.10);
     box-shadow:0 16px 52px rgba(64,24,82,.14)}
-  .tabbar,.actionbar,.chatbar{max-width:430px;left:50%;right:auto;width:100%;transform:translateX(-50%)}
+  .tabbar,.actionbar,body .chatbar{max-width:430px;left:50%;right:auto;width:100%;transform:translateX(-50%)}
 }
 
 /* —— v1.1 生产级扩展样式：头像照片 / 灯箱 / 评论 / 评分 / 举报 / 卖家主页 —— */
