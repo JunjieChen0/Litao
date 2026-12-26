@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var topSpacer: View
     private lateinit var bottomSpacer: View
+    private lateinit var updater: AppUpdater
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraPhotoUri: Uri? = null
     private var lastBackPressedAt = 0L
@@ -300,6 +301,14 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("${getCurrentServerUrl()}/home.html")
+
+        updater = AppUpdater(this)
+        if (savedInstanceState == null) updater.check(manual = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updater.onResume()
     }
 
     override fun onPause() {
@@ -339,7 +348,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 PackageInfoCompat.getLongVersionCode(pkgInfo).toInt()
             } catch (_: Exception) {
-                5
+                6
             }
         }
 
@@ -355,10 +364,15 @@ class MainActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION")
                     packageManager.getPackageInfo(packageName, 0)
                 }
-                pkgInfo.versionName ?: "1.2.1"
+                pkgInfo.versionName ?: "1.3.0"
             } catch (_: Exception) {
-                "1.2.1"
+                "1.3.0"
             }
+        }
+
+        @JavascriptInterface
+        fun checkUpdate() {
+            runOnUiThread { updater.check(manual = true) }
         }
 
         @JavascriptInterface

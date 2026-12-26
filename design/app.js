@@ -253,10 +253,15 @@
 
   /* —— App 版本检测自更新 —— */
   async function checkAppUpdate(manual){
+    // 1.3.0 起 App 启动时会自行从 CNB 检查更新，这里只转发手动检查；以下逻辑供旧版 App 使用
+    if (window.LitaoNative && window.LitaoNative.checkUpdate){
+      if (manual) window.LitaoNative.checkUpdate();
+      return;
+    }
     try {
       var info = await window.Store.appVersion();
-      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 5;
-      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.2.1';
+      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 6;
+      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.0';
       if (Number(info.versionCode || 0) > localCode){
         var mustForce = localCode < Number(info.minVersionCode || 1);
         var dlgOpts = {
@@ -1781,7 +1786,7 @@
     var resetBtn = $('#reset'), extraWrap = $('#extra-tools-wrap');
     var aboutVer = $('#about-version'), aboutTitle = $('#about-version-title');
 
-    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.2.1';
+    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.0';
     if (verDesc) verDesc.textContent = '当前版本 v' + localVerName;
     if (aboutTitle) aboutTitle.textContent = '理淘 Litao · v' + localVerName;
 
