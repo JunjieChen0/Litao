@@ -1,5 +1,8 @@
-"""订单（O01–O12）与评价（R01–R07）。"""
+"""订单（O01–O20）与评价（R01–R07）。"""
 import pytest
+
+from conftest import check
+from server import main
 
 
 def item_status(user, item_id: str) -> str:
@@ -101,6 +104,81 @@ def test_o12_blocked_pair_cannot_trade(make_user, seller_blocks):
     blocker, blocked = (seller, buyer) if seller_blocks else (buyer, seller)
     blocker.ok("post", f"/api/blocks/{blocked.id}/toggle")
     buyer.fail("post", "/api/orders", 403, "USER_BLOCKED", json={"itemId": item_id})
+
+
+# ---------- 下单接口的基本路径 ----------
+
+@pytest.fixture
+def listing(make_user):
+    """江阴校区卖家的一件在售商品，和一个已认证的买家。"""
+    seller, buyer = make_user("卖家"), make_user("买家")
+    seller.ok("patch", "/api/me", json={"campus": "江阴校区"})
+    return seller, buyer, seller.sell()
+
+
+def placed(buyer, **fields) -> tuple:
+    """下单，返回订单里记录的（校区，备注）。"""
+    buyer.ok("post", "/api/orders", json=fields)
+    order = buyer.orders()[0]
+    return order["campus"], order["meetupNote"]
+
+
+def test_o13_order_with_campus_and_note(listing):
+    _, buyer, item_id = listing
+    fields = {"campus": "盱眙基地", "meetupNote": "周三中午二食堂门口"}
+    assert placed(buyer, itemId=item_id, **fields) == ("盱眙基地", "周三中午二食堂门口")
+    assert item_status(buyer, item_id) == "已预订"
+
+
+def test_o14_guest_cannot_order(listing, guest):
+    check(guest.post("/api/orders", json={"itemId": listing[2]}), 401, "AUTH_REQUIRED")
+
+
+def test_o15_banned_user_cannot_order(listing, conn):
+    # 后台封禁会让旧登录失效（只会得到 401），这里直接改库以保留登录态。
+    _, buyer, item_id = listing
+    conn.execute("UPDATE users SET is_banned = 1 WHERE id = ?", (buyer.id,))
+    conn.commit()
+    buyer.fail("post", "/api/orders", 403, "ACCOUNT_BANNED", json={"itemId": item_id})
+
+
+def test_o16_item_id_is_required(listing):
+    listing[1].fail("post", "/api/orders", 422, json={})
+
+
+def test_o17_invalid_campus_uses_seller_campus(listing):
+    _, buyer, item_id = listing
+    campus, _ = placed(buyer, itemId=item_id, campus="火星校区", meetupNote="图书馆门口")
+    assert campus == "江阴校区"
+
+
+def test_o18_empty_note_uses_default(listing):
+    _, buyer, item_id = listing
+    _, note = placed(buyer, itemId=item_id, campus="盱眙基地", meetupNote="")
+    assert note == "校内当面验货交接（盱眙基地）"
+
+
+def test_o19_note_with_banned_word(listing):
+    _, buyer, item_id = listing
+    body = {"itemId": item_id, "meetupNote": "顺便代考"}
+    buyer.fail("post", "/api/orders", 400, "CONTENT_MODERATION", json=body)
+    assert buyer.orders() == []
+    assert item_status(buyer, item_id) == "在售"
+
+
+def test_o20_item_taken_after_status_check(listing, conn, monkeypatch):
+    _, buyer, item_id = listing
+    check_note = main._assert_clean_content
+
+    def reserve_then_check(*texts):
+        # 备注检查排在“商品在售”判断之后、锁定商品之前，在这里模拟别人抢先预订。
+        conn.execute("UPDATE items SET status = '已预订' WHERE id = ?", (item_id,))
+        conn.commit()
+        check_note(*texts)
+
+    monkeypatch.setattr(main, "_assert_clean_content", reserve_then_check)
+    buyer.fail("post", "/api/orders", 409, "ITEM_UNAVAILABLE", json={"itemId": item_id})
+    assert buyer.orders() == []
 
 
 # ---------- 评价 ----------
