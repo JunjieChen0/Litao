@@ -72,7 +72,12 @@
    ```bash
    sudo bash /opt/litao/deploy/setup_smtp.sh
    ```
-6. **App 连接新后端**：打开 App，在服务器配置页输入 `http://<阿里云公网IP>:8080`。
+6. **开启 HTTPS**（无需域名，使用 Let's Encrypt 的 IP 证书）：安全组再放行 **TCP 80 和 443**，然后执行：
+   ```bash
+   sudo bash /opt/litao/deploy/setup_https.sh <阿里云公网IP>
+   ```
+   证书有效期约 6 天，由 `litao-cert-renew.timer` 自动续期，80 端口须一直开放。
+7. **App 连接新后端**：打开 App，在服务器配置页输入 `https://<阿里云公网IP>`（未开启 HTTPS 时为 `http://<阿里云公网IP>:8080`）。
 
 > 直接用公网 IP 访问无需域名。若把域名解析到中国内地的服务器，需要先完成 ICP 备案。
 

@@ -260,8 +260,8 @@
     }
     try {
       var info = await window.Store.appVersion();
-      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 7;
-      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.1';
+      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 8;
+      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.2';
       if (Number(info.versionCode || 0) > localCode){
         var mustForce = localCode < Number(info.minVersionCode || 1);
         var dlgOpts = {
@@ -1811,7 +1811,7 @@
     var resetBtn = $('#reset'), extraWrap = $('#extra-tools-wrap');
     var aboutVer = $('#about-version'), aboutTitle = $('#about-version-title');
 
-    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.1';
+    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.2';
     if (verDesc) verDesc.textContent = '当前版本 v' + localVerName;
     if (aboutTitle) aboutTitle.textContent = '理淘 Litao · v' + localVerName;
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -36,6 +38,9 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
+private const val DEFAULT_SERVER_URL = "https://115.29.229.178"
+private const val OLD_SERVER_URL = "http://115.29.229.178:8080"
 
 class MainActivity : AppCompatActivity() {
 
@@ -208,6 +213,11 @@ class MainActivity : AppCompatActivity() {
                 updateTopSpacerColor(url)
             }
 
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                view.loadUrl("file:///android_asset/connect.html?err=ssl")
+            }
+
             override fun onReceivedError(
                 view: WebView,
                 request: WebResourceRequest,
@@ -326,8 +336,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun getCurrentServerUrl(): String {
         val saved = prefs.getString("server_url", null)?.trim()?.trimEnd('/')
-        if (!saved.isNullOrEmpty()) return saved
-        return "http://115.29.229.178:8080"
+        // 旧版保存过的明文地址也换成 HTTPS
+        if (!saved.isNullOrEmpty() && saved != OLD_SERVER_URL) return saved
+        return DEFAULT_SERVER_URL
     }
 
     inner class LitaoBridge {
@@ -348,7 +359,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 PackageInfoCompat.getLongVersionCode(pkgInfo).toInt()
             } catch (_: Exception) {
-                7
+                8
             }
         }
 
@@ -364,9 +375,9 @@ class MainActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION")
                     packageManager.getPackageInfo(packageName, 0)
                 }
-                pkgInfo.versionName ?: "1.3.1"
+                pkgInfo.versionName ?: "1.3.2"
             } catch (_: Exception) {
-                "1.3.1"
+                "1.3.2"
             }
         }
 
