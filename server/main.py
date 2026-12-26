@@ -658,6 +658,21 @@ def _get_item_or_404(conn, item_id: str):
     return row
 
 
+def _set_listing_status(conn, item_id: str, status: str) -> None:
+    """上架或下架商品。已被预订或成交的不能重新上架，否则会被重复下单。"""
+    cur = conn.execute(
+        """
+        UPDATE items SET status = ?
+        WHERE id = ? AND status != '已删除'
+          AND (? != '在售' OR NOT EXISTS (
+              SELECT 1 FROM orders o WHERE o.item_id = items.id AND o.status IN ('待面交', '已完成')))
+        """,
+        (status, item_id, status),
+    )
+    if cur.rowcount == 0:
+        raise ApiError(400, "ORDER_ACTIVE", "该商品有待面交或已成交的交易，不能重新上架")
+
+
 def _remove_item(conn, item_id: str) -> bool:
     """删除商品，有历史订单时只标记为「已删除」以保留双方的交易与评价；有待面交订单时返回 False。
 
@@ -874,11 +889,12 @@ def list_items(
         params.append(maxPrice)
     kw = (q or "").strip().lower()
     if kw:
-        like = f"%{kw}%"
+        # 用 instr 而非 LIKE，避免关键词里的 % 和 _ 被当成通配符
         where_clauses.append(
-            "(LOWER(i.title) LIKE ? OR LOWER(i.description) LIKE ? OR LOWER(i.category) LIKE ? OR LOWER(u.name) LIKE ?)"
+            "(instr(LOWER(i.title), ?) OR instr(LOWER(i.description), ?)"
+            " OR instr(LOWER(i.category), ?) OR instr(LOWER(u.name), ?))"
         )
-        params.extend([like, like, like, like])
+        params.extend([kw, kw, kw, kw])
     if user:
         where_clauses.append("i.seller_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)")
         params.append(user["id"])
@@ -1071,7 +1087,7 @@ def set_item_status(item_id: str, body: ItemStatusBody, user=Depends(require_edu
     if row["status"] in {"已预订", "已售出"}:
         raise ApiError(400, "ORDER_ACTIVE", f"当前商品状态为「{row['status']}」，请先在交易管理中处理订单")
 
-    conn.execute("UPDATE items SET status = ? WHERE id = ? AND status != '已删除'", (body.status, item_id))
+    _set_listing_status(conn, item_id, body.status)
     conn.commit()
     return {"ok": True, "status": body.status}
 
@@ -1818,6 +1834,8 @@ def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depen
     rep = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
     if not rep:
         raise ApiError(404, "REPORT_NOT_FOUND", "举报记录不存在")
+    if rep["status"] != "待处理":
+        raise ApiError(400, "REPORT_CLOSED", f"该举报已处理（{rep['status']}）")
 
     now = int(time.time())
     note = body.note.strip()
@@ -1862,9 +1880,8 @@ def admin_list_users(q: str = "", _admin=Depends(require_admin), conn=Depends(ge
     params: list = []
     kw = (q or "").strip().lower()
     if kw:
-        like = f"%{kw}%"
-        where += " AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(COALESCE(edu_email, '')) LIKE ?)"
-        params.extend([like, like, like])
+        where += " AND (instr(LOWER(name), ?) OR instr(LOWER(email), ?) OR instr(LOWER(COALESCE(edu_email, '')), ?))"
+        params.extend([kw, kw, kw])
     rows = conn.execute(
         f"SELECT * FROM users {where} ORDER BY created_at DESC LIMIT 80",
         params,
@@ -1920,9 +1937,8 @@ def admin_list_items(q: str = "", status: str = "", _admin=Depends(require_admin
         params.append(status)
     kw = (q or "").strip().lower()
     if kw:
-        like = f"%{kw}%"
-        where.append("(LOWER(i.title) LIKE ? OR LOWER(u.name) LIKE ?)")
-        params.extend([like, like])
+        where.append("(instr(LOWER(i.title), ?) OR instr(LOWER(u.name), ?))")
+        params.extend([kw, kw])
     rows = conn.execute(
         f"{ITEM_SELECT_SQL} WHERE {' AND '.join(where)} ORDER BY i.created_ts DESC LIMIT 80",
         params,
@@ -1935,7 +1951,7 @@ def admin_takedown_item(item_id: str, body: AdminItemTakedownBody, _admin=Depend
     if body.status not in {"在售", "已下架"}:
         raise ApiError(400, "INVALID_STATUS", "状态仅支持 在售 / 已下架")
     _get_item_or_404(conn, item_id)
-    conn.execute("UPDATE items SET status = ? WHERE id = ? AND status != '已删除'", (body.status, item_id))
+    _set_listing_status(conn, item_id, body.status)
     conn.commit()
     return {"ok": True, "status": body.status}
 

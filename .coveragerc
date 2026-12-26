@@ -1,0 +1,5 @@
+# 测试运行的是临时目录里的 server 副本，所以按包名统计
+# 用法：python -m pytest tests --cov --cov-branch
+[run]
+source_pkgs = server
+omit = */server/test_smtp.py

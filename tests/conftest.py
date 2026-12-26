@@ -28,6 +28,13 @@ assert not config.get_smtp_config()["enabled"]
 PASSWORD = "test-pass-123"
 
 
+def item_body(**fields) -> dict:
+    return {
+        "title": "二手教材", "price": 10, "category": "教材", "condition": "九成新",
+        "description": "正常使用痕迹", "images": ["assets/items/001-1.jpg"], "trade": "面交", **fields,
+    }
+
+
 def pytest_unconfigure():
     shutil.rmtree(SANDBOX, ignore_errors=True)
 
@@ -49,8 +56,15 @@ def conn():
     connection.close()
 
 
+def check(res, status: int, code: str = "") -> None:
+    """断言状态码；传了 code 时同时断言业务错误码。"""
+    assert res.status_code == status, res.text
+    if code:
+        assert res.json()["code"] == code
+
+
 class User:
-    """一个已注册的校园用户，自带登录态。"""
+    """一个已注册的用户，自带登录态。用 @njust.edu.cn 邮箱注册即为已认证。"""
 
     def __init__(self, email: str, name: str):
         self.email = email
@@ -67,11 +81,11 @@ class User:
         assert res.status_code == 200, res.text
         return res.json()
 
-    def sell(self, images=("assets/items/001-1.jpg",), title="二手教材") -> str:
-        body = {
-            "title": title, "price": 10, "category": "教材", "condition": "九成新",
-            "description": "正常使用痕迹", "images": list(images), "trade": "面交",
-        }
+    def fail(self, method: str, url: str, status: int, code: str = "", **kwargs) -> None:
+        check(self.call(method, url, **kwargs), status, code)
+
+    def sell(self, images=("assets/items/001-1.jpg",), title="二手教材", **fields) -> str:
+        body = item_body(images=list(images), title=title, **fields)
         return self.ok("post", "/api/items", json=body)["item"]["id"]
 
     def order(self, item_id: str) -> str:
@@ -94,17 +108,30 @@ class User:
 def make_user():
     count = 0
 
-    def make(name: str = "同学") -> User:
+    def make(name: str = "同学", verified: bool = True) -> User:
         nonlocal count
         count += 1
-        return User(f"stu{count}@njust.edu.cn", name)
+        return User(f"stu{count}@{'njust.edu.cn' if verified else 'qq.com'}", name)
 
     return make
 
 
 @pytest.fixture
-def admin(make_user, conn):
-    user = make_user("管理员")
-    conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user.id,))
-    conn.commit()
-    return user
+def make_admin(make_user, conn):
+    def make() -> User:
+        user = make_user("管理员")
+        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user.id,))
+        conn.commit()
+        return user
+
+    return make
+
+
+@pytest.fixture
+def admin(make_admin):
+    return make_admin()
+
+
+@pytest.fixture
+def guest():
+    return TestClient(main.app)
