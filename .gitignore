@@ -14,3 +14,7 @@ android/signing.properties
 dist/
 downloads/
 .coverage
+/presentation/
+/report/
+/submission/
+*.stackdump
