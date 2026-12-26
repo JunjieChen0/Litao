@@ -260,8 +260,8 @@
     }
     try {
       var info = await window.Store.appVersion();
-      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 6;
-      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.0';
+      var localCode = (window.LitaoNative && window.LitaoNative.getVersionCode) ? Number(window.LitaoNative.getVersionCode()) : 7;
+      var localName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.1';
       if (Number(info.versionCode || 0) > localCode){
         var mustForce = localCode < Number(info.minVersionCode || 1);
         var dlgOpts = {
@@ -1772,6 +1772,31 @@
     $('#favcount').textContent = u.favCount || 0;
     if ($('#ordercount')) $('#ordercount').textContent = u.orderCount || 0;
     $('#msgcount').textContent = u.msgCount || 0;
+
+    // 点头像直接换：选完图片即上传并保存
+    var avEdit = $('#me-avatar-edit'), avFile = $('#me-avatar-file');
+    $('#me-avatar-cam').style.display = logged ? 'grid' : 'none';
+    avEdit.addEventListener('click', function(e){
+      if (logged) return;
+      e.preventDefault();
+      location.href = 'auth.html?next=profile.html';
+    });
+    avFile.addEventListener('change', async function(){
+      var f = avFile.files && avFile.files[0];
+      if (!f) return;
+      avEdit.classList.add('busy');
+      toast('正在上传头像…');
+      try {
+        var url = await window.Store.uploadAvatar(f);
+        u = await window.Store.updateMe({ avatarUrl: url });
+        $('#me-avatar').innerHTML = avatarInner(u.avatar, u.avatarUrl, u.name);
+        toast('头像已更新');
+      } catch(err){ toast(err.message || '头像上传失败'); }
+      finally {
+        avFile.value = '';
+        avEdit.classList.remove('busy');
+      }
+    });
   };
 
   /* 设置 */
@@ -1786,7 +1811,7 @@
     var resetBtn = $('#reset'), extraWrap = $('#extra-tools-wrap');
     var aboutVer = $('#about-version'), aboutTitle = $('#about-version-title');
 
-    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.0';
+    var localVerName = (window.LitaoNative && window.LitaoNative.getVersionName) ? window.LitaoNative.getVersionName() : '1.3.1';
     if (verDesc) verDesc.textContent = '当前版本 v' + localVerName;
     if (aboutTitle) aboutTitle.textContent = '理淘 Litao · v' + localVerName;
 
@@ -1869,7 +1894,7 @@
           desc: '上传校内个人头像、修改昵称或一句话介绍。',
           extraHtml:
             '<div style="display:flex;align-items:center;gap:12px;margin-top:10px">' +
-              '<span class="avatar md" id="pf-av-prev">'+avatarInner(u.avatar, nextAvatarUrl, u.name)+'</span>' +
+              '<label class="avatar md" id="pf-av-prev" for="pf-av-file" style="cursor:pointer">'+avatarInner(u.avatar, nextAvatarUrl, u.name)+'</label>' +
               '<label class="btn btn-soft btn-sm" style="position:relative;overflow:hidden">上传头像<input type="file" id="pf-av-file" accept="image/*" style="position:absolute;inset:0;opacity:0"></label>' +
             '</div>' +
             '<div style="margin-top:10px"><input class="input" id="pf-name" style="height:44px" maxlength="20" value="'+esc(u.name)+'" placeholder="校园昵称"></div>' +

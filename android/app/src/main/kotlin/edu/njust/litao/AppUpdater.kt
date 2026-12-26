@@ -27,7 +27,8 @@ class AppUpdater(private val activity: Activity) {
         val versionName: String,
         val minVersionCode: Long,
         val notes: String,
-        val sha256: String
+        val sha256: String,
+        val size: Long
     )
 
     private class CancelledException : IOException()
@@ -83,7 +84,8 @@ class AppUpdater(private val activity: Activity) {
                 versionName = json.getString("versionName"),
                 minVersionCode = json.optLong("minVersionCode", 1),
                 notes = json.optString("releaseNotes"),
-                sha256 = json.getString("sha256")
+                sha256 = json.getString("sha256"),
+                size = json.optLong("size")
             )
         } finally {
             conn.disconnect()
@@ -164,7 +166,7 @@ class AppUpdater(private val activity: Activity) {
 
         val conn = open(APK_URL)
         try {
-            val total = conn.contentLength.toLong()
+            val total = release.size // CNB 分块传输，响应里没有 Content-Length
             conn.inputStream.use { input ->
                 apk.outputStream().use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)

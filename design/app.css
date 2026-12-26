@@ -266,6 +266,12 @@ html[data-layout="list"] .card .ph{aspect-ratio:auto;height:220px}
   filter:brightness(0) invert(1)}
 .campus-card-top{display:flex;align-items:center;gap:var(--sp-3);position:relative;z-index:1}
 .campus-card .avatar.lg{background:rgba(255,255,255,.2);border:2px solid rgba(229,185,92,.68);color:#fff}
+.avatar-edit{position:relative;flex:0 0 auto;cursor:pointer}
+.avatar-edit input{position:absolute;inset:0;opacity:0;pointer-events:none}
+.avatar-edit .cam{position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;border-radius:50%;background:#fff;
+  color:var(--primary-deep);display:grid;place-items:center}
+.avatar-edit .cam svg{width:13px;height:13px}
+.avatar-edit.busy{opacity:.55;pointer-events:none}
 .campus-card .info{flex:1;min-width:0}
 .campus-card .info b{font-size:var(--fs-20);font-weight:700;display:flex;align-items:center;gap:8px}
 .campus-card .auth-tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;

@@ -43,6 +43,7 @@ def main() -> None:
         "versionName": built["versionName"],
         "minVersionCode": min_code,
         "releaseNotes": notes,
+        "size": apk.stat().st_size,
         "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
     }
     if min_code > manifest["versionCode"]:

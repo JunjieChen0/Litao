@@ -135,12 +135,12 @@ def get_app_version_info() -> dict:
             return default
 
     return {
-        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 6),
-        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.3.0"),
+        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 7),
+        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.3.1"),
         "minVersionCode": pick_int("APP_MIN_VERSION_CODE", 1),
         "downloadUrl": pick_str("APP_DOWNLOAD_URL", "https://cnb.cool/CJJJYY/Litao/-/git/raw/dist/litao-njust.apk"),
         "releaseNotes": pick_str(
             "APP_RELEASE_NOTES",
-            "全新应用图标；支持 App 内自动更新，国内高速下载。",
+            "点击头像即可更换；全新应用图标；支持 App 内自动更新。",
         ),
     }
