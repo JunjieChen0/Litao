@@ -135,12 +135,12 @@ def get_app_version_info() -> dict:
             return default
 
     return {
-        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 9),
-        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.3.3"),
+        "versionCode": pick_int("APP_LATEST_VERSION_CODE", 10),
+        "versionName": pick_str("APP_LATEST_VERSION_NAME", "1.3.4"),
         "minVersionCode": pick_int("APP_MIN_VERSION_CODE", 1),
         "downloadUrl": pick_str("APP_DOWNLOAD_URL", "https://cnb.cool/CJJJYY/Litao/-/git/raw/dist/litao-njust.apk"),
         "releaseNotes": pick_str(
             "APP_RELEASE_NOTES",
-            "更新弹窗换新样式；改用 HTTPS 加密连接，从 1.3.1 及更早版本更新需重新登录一次。",
+            "网络断开时改为中文提示；被管理员下架的商品不能再自行上架；从 1.3.1 及更早版本更新需重新登录一次。",
         ),
     }

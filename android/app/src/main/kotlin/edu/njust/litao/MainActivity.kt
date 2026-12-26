@@ -375,9 +375,9 @@ class MainActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION")
                     packageManager.getPackageInfo(packageName, 0)
                 }
-                pkgInfo.versionName ?: "1.3.3"
+                pkgInfo.versionName ?: "1.3.4"
             } catch (_: Exception) {
-                "1.3.3"
+                "1.3.4"
             }
         }
 
