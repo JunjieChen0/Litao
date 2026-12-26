@@ -36,7 +36,9 @@ window.Store = (function(){
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }
-    var res = await fetch(url, opts);
+    var res;
+    try { res = await fetch(url, opts); }
+    catch(e){ throw makeErr(0, { code:'NETWORK_ERROR', message:'网络异常，请检查网络后重试' }); }
     var data = null;
     try { data = await res.json(); } catch(e){ data = null; }
     if (!res.ok){

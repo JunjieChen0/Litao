@@ -1022,7 +1022,9 @@
                 toast('已发起交易预约，请前往「我的交易」查看');
                 setTimeout(function(){ location.href = 'orders.html'; }, 600);
               } catch(err){
-                handleActionError(err, '发起交易');
+                // 断网时服务器可能已收到请求，不能直接说下单失败
+                if (err.code === 'NETWORK_ERROR') toast('网络异常，请先到「我的交易」确认是否已下单');
+                else handleActionError(err, '发起交易');
               }
             }
           });
@@ -1320,9 +1322,10 @@
       $('#postcount').textContent = arr.length;
       wrap.innerHTML = arr.length ? arr.map(function(i){
         var canToggle = i.status === '在售' || i.status === '已下架';
-        var extra = '<div class="manage">' +
+        var extra = (i.adminTakedown ? '<p style="flex:1 1 100%;margin:0;font-size:13px;color:var(--danger)">已被管理员下架，不能自行上架</p>' : '') +
+          '<div class="manage">' +
           (canToggle ? '<a class="btn btn-sm btn-soft" href="publish.html?edit='+encodeURIComponent(i.id)+'">编辑</a>' : '') +
-          (canToggle ? '<button type="button" class="btn btn-sm '+(i.status==='在售'?'btn-ghost':'btn-soft')+'" data-toggle="'+esc(i.id)+'" data-cur="'+esc(i.status)+'">'+(i.status==='在售'?'下架':'上架')+'</button>' : '') +
+          (canToggle && !i.adminTakedown ? '<button type="button" class="btn btn-sm '+(i.status==='在售'?'btn-ghost':'btn-soft')+'" data-toggle="'+esc(i.id)+'" data-cur="'+esc(i.status)+'">'+(i.status==='在售'?'下架':'上架')+'</button>' : '') +
           '<button type="button" class="btn btn-sm btn-danger" data-del="'+esc(i.id)+'">删除</button></div>';
         return rowcard(i, extra, { showStatus:true });
       }).join('') : emptyState('还没发布过闲置','点底部中间的「+」，把第一件闲置挂上来吧','publish.html','去发布');

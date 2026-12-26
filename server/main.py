@@ -281,6 +281,7 @@ def _serialize_item(row, viewer_id: Optional[str] = None, seller_stats: Optional
         "badge": row["badge"] or "",
         "trade": row["trade"] or "面交",
         "status": row["status"],
+        "adminTakedown": bool(row["admin_takedown"]),
         "views": int(row["views"] or 0) if "views" in keys else 0,
         "favCount": int(row["fav_count"] or 0) if "fav_count" in keys else 0,
         "createTime": row["create_time"],
@@ -658,8 +659,8 @@ def _get_item_or_404(conn, item_id: str):
     return row
 
 
-def _set_listing_status(conn, item_id: str, status: str) -> None:
-    """上架或下架商品。已被预订或成交的不能重新上架，否则会被重复下单。"""
+def _set_listing_status(conn, item_id: str, status: str, by_admin: bool = False) -> None:
+    """上架或下架商品。已被预订或成交的不能重新上架，否则会被重复下单；管理员下架的只有管理员能恢复。"""
     cur = conn.execute(
         """
         UPDATE items SET status = ?
@@ -671,6 +672,10 @@ def _set_listing_status(conn, item_id: str, status: str) -> None:
     )
     if cur.rowcount == 0:
         raise ApiError(400, "ORDER_ACTIVE", "该商品有待面交或已成交的交易，不能重新上架")
+    if by_admin:
+        conn.execute("UPDATE items SET admin_takedown = ? WHERE id = ?", (int(status == "已下架"), item_id))
+    elif status == "在售" and conn.execute("SELECT admin_takedown FROM items WHERE id = ?", (item_id,)).fetchone()[0]:
+        raise ApiError(403, "ADMIN_TAKEDOWN", "该商品已被管理员下架，不能自行上架")  # 未提交，上面的修改会回滚
 
 
 def _remove_item(conn, item_id: str) -> bool:
@@ -1844,7 +1849,10 @@ def admin_handle_report(report_id: str, body: AdminReportActionBody, admin=Depen
     elif body.action == "takedown_item":
         if rep["target_type"] != "item":
             raise ApiError(400, "INVALID_ACTION", "该举报对象不是商品")
-        conn.execute("UPDATE items SET status = '已下架' WHERE id = ? AND status != '已删除'", (rep["target_id"],))
+        conn.execute(
+            "UPDATE items SET status = '已下架', admin_takedown = 1 WHERE id = ? AND status != '已删除'",
+            (rep["target_id"],),
+        )
         new_status = "已下架商品"
     elif body.action == "ban_user":
         target_uid = rep["target_id"]
@@ -1951,7 +1959,7 @@ def admin_takedown_item(item_id: str, body: AdminItemTakedownBody, _admin=Depend
     if body.status not in {"在售", "已下架"}:
         raise ApiError(400, "INVALID_STATUS", "状态仅支持 在售 / 已下架")
     _get_item_or_404(conn, item_id)
-    _set_listing_status(conn, item_id, body.status)
+    _set_listing_status(conn, item_id, body.status, by_admin=True)
     conn.commit()
     return {"ok": True, "status": body.status}
 

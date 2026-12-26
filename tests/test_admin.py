@@ -1,7 +1,7 @@
 """举报与管理后台（M01–M10）。"""
 import pytest
 
-from conftest import PASSWORD, check
+from conftest import PASSWORD, check, item_body
 
 KEY = "量子蓝鲸"
 
@@ -162,3 +162,32 @@ def test_q3_admin_search_wildcards_are_literal(make_user, admin, keyword):
     items = admin.ok("get", "/api/admin/items", params={"q": keyword})["items"]
     assert [u["id"] for u in users] == [seller.id]
     assert [i["id"] for i in items] == [item_id]
+
+
+# ---------- 管理员下架的商品只有管理员能恢复 ----------
+
+@pytest.mark.parametrize("by_report", [True, False], ids=["report", "direct"])
+def test_seller_cannot_relist_item_taken_down_by_admin(make_user, admin, by_report):
+    seller = make_user()
+    item_id = seller.sell()
+    if by_report:
+        check(handle(admin, report(make_user(), "item", item_id), "takedown_item"), 200)
+    else:
+        check(takedown(admin, item_id, "已下架"), 200)
+    seller.ok("patch", f"/api/items/{item_id}/status", json={"status": "已下架"})  # 卖家再点一次下架不会清除限制
+    seller.ok("patch", f"/api/items/{item_id}", json=item_body(title="改个标题"))  # 编辑也不会
+
+    seller.fail("patch", f"/api/items/{item_id}/status", 403, "ADMIN_TAKEDOWN", json={"status": "在售"})
+
+    assert item_status(admin, item_id) == "已下架"
+    assert seller.ok("get", "/api/me/items")["items"][0]["adminTakedown"] is True
+
+
+def test_seller_can_manage_item_again_after_admin_restores(make_user, admin):
+    seller = make_user()
+    item_id = seller.sell()
+    check(takedown(admin, item_id, "已下架"), 200)
+    check(takedown(admin, item_id, "在售"), 200)
+    for status in ("已下架", "在售"):
+        seller.ok("patch", f"/api/items/{item_id}/status", json={"status": status})
+        assert item_status(admin, item_id) == status

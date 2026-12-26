@@ -222,6 +222,7 @@ def init_db() -> None:
         _ensure_column(conn, "users", "ban_reason", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "users", "deleted_at", "INTEGER")
         _ensure_column(conn, "items", "views", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "items", "admin_takedown", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "thread_messages", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "reports", "handled_by", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "reports", "handled_note", "TEXT NOT NULL DEFAULT ''")
