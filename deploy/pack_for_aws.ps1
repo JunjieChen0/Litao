@@ -42,7 +42,12 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 rel = os.path.relpath(fp, root).replace("\\", "/")
                 if should_skip(rel):
                     continue
-                zf.write(fp, rel)
+                if rel.endswith(".sh"):
+                    # Windows checkouts may use CRLF, which breaks bash on the server
+                    with open(fp, "rb") as sh:
+                        zf.writestr(rel, sh.read().replace(b"\r\n", b"\n"), zipfile.ZIP_DEFLATED)
+                else:
+                    zf.write(fp, rel)
                 count += 1
 
 size_mb = os.path.getsize(zip_path) / (1024 * 1024)
